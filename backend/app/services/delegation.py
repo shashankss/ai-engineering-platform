@@ -75,8 +75,13 @@ async def submit(
     callback_base_url: str,
     instruction: str = "",
     breakers: BreakerFactory | None = None,
+    task_id: uuid.UUID | None = None,
+    bind_inputs: Callable[[uuid.UUID], dict[str, Any]] | None = None,
 ) -> uuid.UUID:
-    """Start the agent task for this workflow step unless one is live for `key`. Returns a2a_tasks.id."""
+    """Start the agent task for this workflow step unless one is live for `key`. Returns a2a_tasks.id.
+
+    `bind_inputs(execution_id)` adds inputs that depend on the new execution (e.g. a tool token bound to it).
+    Only input *names* are stored in the A2A trail, never values."""
     async with sessionmaker() as s:
         existing = await s.scalar(select(A2ATask.id).where(A2ATask.idempotency_key == key))
         if existing is not None:
@@ -102,6 +107,7 @@ async def submit(
         now = utcnow()
         ex = AgentExecution(
             project_id=project_id,
+            task_id=task_id,
             agent_id=agent.id,
             skill=skill,
             workflow_node=workflow_node,
@@ -112,6 +118,8 @@ async def submit(
         )
         s.add(ex)
         await s.flush()
+        if bind_inputs is not None:
+            inputs = {**inputs, **bind_inputs(ex.id)}
         message_id = str(uuid.uuid4())
         a2a = A2ATask(
             execution_id=ex.id,
@@ -157,6 +165,7 @@ async def submit(
     request = SkillRequest(
         skill=skill,
         project_id=project_id,
+        task_ref=task_id,
         execution_id=execution_id,
         inputs=inputs,
         constraints=SkillConstraints(max_cost_usd=remaining),

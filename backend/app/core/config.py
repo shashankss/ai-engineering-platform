@@ -71,6 +71,29 @@ class Settings(BaseSettings):
     arch_max_auto_revisions: int = 2  # Supervisor "revise" verdicts before going to the human anyway
     arch_max_revisions: int = 3  # human change requests before the workflow escalates
 
+    # GitHub (Phase 5): fine-grained PAT scoped to the project test repo. The platform only reads (repo, PRs,
+    # checks); pushes and PRs go through the MCP gateway, which holds its own copy of the token.
+    github_token: SecretStr = SecretStr("")
+    github_api_url: str = "https://api.github.com"
+    github_webhook_secret: SecretStr = SecretStr("")
+    github_default_repo: str = ""  # owner/name linked automatically when a project reaches development
+
+    # Tools and sandboxes (Phase 5). The worker mints per-execution tool tokens for the MCP gateway.
+    mcp_token_secret: SecretStr = SecretStr("")
+    mcp_admin_token: SecretStr = SecretStr("")
+    mcp_admin_url: str = "http://mcp-gateway:8080"
+    mcp_public_url: str = "http://mcp-gateway:8080/mcp"  # what the Engineering Agent connects to
+    tool_token_ttl_seconds: int = 7200
+    tool_audit_token: SecretStr = SecretStr("")  # the gateway records tool calls with it
+
+    # Development stage (stages 8-11).
+    development_stage_enabled: bool = True
+    dev_max_tasks_per_run: int = 1
+    dev_max_agent_steps: int = 30
+    dev_max_step_attempts: int = 3
+    ci_poll_seconds: int = 30
+    ci_timeout_minutes: int = 60
+
     # Artifact store: a local volume until the S3-compatible store is chosen (decisions.md).
     artifacts_dir: str = "./.artifacts"
 
@@ -116,6 +139,16 @@ class Settings(BaseSettings):
         return self._split(self.agent_registry_urls)
 
     @property
+    def github_enabled(self) -> bool:
+        return bool(self.github_token.get_secret_value())
+
+    @property
+    def tools_enabled(self) -> bool:
+        return len(self.mcp_token_secret.get_secret_value()) >= 32 and bool(
+            self.mcp_admin_token.get_secret_value()
+        )
+
+    @property
     def openproject_enabled(self) -> bool:
         return bool(self.openproject_url and self.openproject_api_key.get_secret_value())
 
@@ -128,6 +161,11 @@ class Settings(BaseSettings):
             self.openproject_webhook_secret.get_secret_value(),
             self.openrouter_api_key.get_secret_value(),
             self.agent_a2a_token.get_secret_value(),
+            self.github_token.get_secret_value(),
+            self.github_webhook_secret.get_secret_value(),
+            self.mcp_token_secret.get_secret_value(),
+            self.mcp_admin_token.get_secret_value(),
+            self.tool_audit_token.get_secret_value(),
         ]
         if self.bootstrap_admin_password:
             vals.append(self.bootstrap_admin_password.get_secret_value())

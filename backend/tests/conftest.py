@@ -32,6 +32,7 @@ def settings(tmp_path: Path) -> Settings:
         service_tokens=SecretStr(f"claude-engineering-agent:{AGENT_TOKEN}"),
         bootstrap_admin_email="admin@example.com",
         bootstrap_admin_password=SecretStr(PASSWORD),
+        development_stage_enabled=False,  # Phase 5 tests (test_development.py) turn stages 8-11 on
         _env_file=None,  # type: ignore[call-arg]
     )
 

@@ -49,6 +49,7 @@ from app.domain.enums import (
     WebhookSource,
     WebhookStatus,
     WorkflowStatus,
+    WorkspaceStatus,
 )
 from app.persistence.base import (
     Base,
@@ -267,8 +268,13 @@ class LLMCall(UUIDPKMixin, TimestampMixin, Base):
 
 
 class ToolInvocation(UUIDPKMixin, TimestampMixin, Base):
+    """One MCP tool call, recorded by the gateway before it runs (allowed or denied) and completed after."""
+
     __tablename__ = "tool_invocations"
-    __table_args__ = (Index("ix_tool_invocations_execution_id", "execution_id"),)
+    __table_args__ = (
+        Index("ix_tool_invocations_execution_id", "execution_id"),
+        Index("ix_tool_invocations_workspace", "workspace_key"),
+    )
 
     execution_id: Mapped[uuid.UUID] = _fk("agent_executions.id")
     server: Mapped[str] = mapped_column(String(64))
@@ -279,6 +285,12 @@ class ToolInvocation(UUIDPKMixin, TimestampMixin, Base):
     exit_code: Mapped[int | None] = mapped_column(Integer)
     duration_ms: Mapped[int | None] = mapped_column(Integer)
     output_artifact_id: Mapped[uuid.UUID | None] = _fk("artifacts.id", nullable=True, ondelete="SET NULL")
+    workspace_key: Mapped[str | None] = mapped_column(String(64))
+    agent: Mapped[str | None] = mapped_column(String(120))
+    reason: Mapped[str | None] = mapped_column(Text)  # why a call was denied
+    result_summary: Mapped[str | None] = mapped_column(Text)  # content-free summary (sizes, counts, codes)
+    error: Mapped[str | None] = mapped_column(Text)
+    finished_at: Mapped[datetime | None] = mapped_column(TZ)
 
 
 class A2ATask(UUIDPKMixin, TimestampMixin, Base):
@@ -341,10 +353,14 @@ class Artifact(UUIDPKMixin, TimestampMixin, Base):
 
 
 class GitHubRepository(UUIDPKMixin, TimestampMixin, Base):
+    """The repository a project develops in. Several projects may share one repo (e.g. a test repo): their
+    branches are separated by the per-project prefix `ai/<project slug>/`."""
+
     __tablename__ = "github_repositories"
+    __table_args__ = (Index("ix_github_repositories_repo_id", "github_repo_id"),)
 
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), unique=True)
-    github_repo_id: Mapped[int] = mapped_column(BigInteger, unique=True)
+    github_repo_id: Mapped[int] = mapped_column(BigInteger)
     full_name: Mapped[str] = mapped_column(String(200))
     installation_id: Mapped[int | None] = mapped_column(BigInteger)
     default_branch: Mapped[str] = mapped_column(String(200), default="main")
@@ -367,6 +383,29 @@ class PullRequest(UUIDPKMixin, TimestampMixin, Base):
         enum_text(PullRequestState), default=PullRequestState.OPEN
     )
     ci_status: Mapped[CIStatus] = mapped_column(enum_text(CIStatus), default=CIStatus.PENDING)
+    url: Mapped[str | None] = mapped_column(Text)
+    title: Mapped[str | None] = mapped_column(String(255))
+    base_branch: Mapped[str | None] = mapped_column(String(255))
+    ci_checked_at: Mapped[datetime | None] = mapped_column(TZ)
+
+
+class Workspace(UUIDPKMixin, TimestampMixin, Base):
+    """A task's working copy: a clone on the task branch plus a sandbox container, run by the MCP gateway."""
+
+    __tablename__ = "workspaces"
+    __table_args__ = (Index("ix_workspaces_project_task", "project_id", "task_id"),)
+
+    project_id: Mapped[uuid.UUID] = _fk("projects.id")
+    task_id: Mapped[uuid.UUID | None] = _fk("tasks.id", nullable=True, ondelete="SET NULL")
+    key: Mapped[str] = mapped_column(String(64), unique=True)  # the gateway's workspace id
+    repo_full_name: Mapped[str] = mapped_column(String(200))
+    branch: Mapped[str] = mapped_column(String(255))
+    base_branch: Mapped[str] = mapped_column(String(255))
+    head_sha: Mapped[str | None] = mapped_column(String(40))
+    status: Mapped[WorkspaceStatus] = mapped_column(
+        enum_text(WorkspaceStatus), default=WorkspaceStatus.ACTIVE
+    )
+    destroyed_at: Mapped[datetime | None] = mapped_column(TZ)
 
 
 class TestRun(UUIDPKMixin, TimestampMixin, Base):

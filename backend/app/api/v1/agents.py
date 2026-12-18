@@ -21,9 +21,18 @@ from app.domain.schemas import (
     ExecutionDetail,
     ExecutionOut,
     LLMCallOut,
+    ToolInvocationOut,
 )
 from app.persistence.base import utcnow
-from app.persistence.models import A2AMessage, A2ATask, AgentDefinition, AgentExecution, Artifact, LLMCall
+from app.persistence.models import (
+    A2AMessage,
+    A2ATask,
+    AgentDefinition,
+    AgentExecution,
+    Artifact,
+    LLMCall,
+    ToolInvocation,
+)
 from app.services.agents import card_skills
 from app.services.projects import ACTIVE_EXECUTION_STATES
 
@@ -130,9 +139,17 @@ async def get_execution(execution_id: uuid.UUID, _: ViewerDep, session: SessionD
         if tasks
         else []
     )
+    tools = (
+        await session.scalars(
+            select(ToolInvocation)
+            .where(ToolInvocation.execution_id == ex.id)
+            .order_by(ToolInvocation.created_at)
+        )
+    ).all()
     return ExecutionDetail(
         **base,
         llm_calls=[LLMCallOut.model_validate(c) for c in calls],
         a2a_tasks=task_out,
         artifacts=[ArtifactOut.model_validate(a) for a in arts],
+        tool_invocations=[ToolInvocationOut.model_validate(t) for t in tools],
     )

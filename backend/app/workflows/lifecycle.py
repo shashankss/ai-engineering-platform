@@ -50,7 +50,9 @@ from app.domain.enums import (
 from app.domain.principal import SYSTEM, Principal
 from app.events.outbox import record_event
 from app.integrations.a2a.port import AgentClient
+from app.integrations.github.port import SourceControl
 from app.integrations.storage.port import ArtifactStore
+from app.integrations.tools.port import WorkspaceProvisioner
 from app.persistence.models import AuditEvent, Project, Requirement, Task, WorkflowRun
 from app.services import approvals as approval_svc
 from app.services import tasks as task_svc
@@ -69,6 +71,8 @@ class WorkflowDeps:
     store: ArtifactStore
     settings: Settings
     redis: Any = None  # circuit breakers; None disables them (tests)
+    github: SourceControl | None = None  # Phase 5: verify PRs, CI
+    workspaces: WorkspaceProvisioner | None = None  # Phase 5: MCP gateway admin API
 
     def breakers(self) -> Callable[[str], CircuitBreaker] | None:
         if self.redis is None:
@@ -111,6 +115,22 @@ class LifecycleState(TypedDict, total=False):
     arch_human_revisions: int
     arch_feedback: str | None
     arch_next: str
+    # Stages 8-11 (app/workflows/development.py)
+    dev: bool
+    repo_id: str
+    dev_task: dict[str, Any] | None
+    dev_seen: list[str]
+    dev_count: int
+    dev_prs: list[str]
+    dev_feedback: str | None
+    ws_key: str | None
+    impl: dict[str, Any] | None
+    impl_artifact_id: str
+    tests_out: dict[str, Any] | None
+    tests_artifact_id: str
+    pr: dict[str, Any] | None
+    pr_id: str | None
+    ci: str | None
 
 
 class InvalidAgentOutput(Exception):
@@ -506,7 +526,8 @@ async def apply_plan(
 
 
 async def done(state: LifecycleState, runtime: Runtime[WorkflowDeps]) -> LifecycleState:
-    """End of graph v2: architecture approved; the project is ready for development (stage 8, Phase 5)."""
+    """Architecture approved: the project moves to development. With the development stage enabled the run
+    continues with stages 8-11 (app/workflows/development.py); otherwise it ends here."""
     deps = runtime.context
     project_id, _ = _ids(state)
     async with deps.sessionmaker() as s, s.begin():
@@ -514,7 +535,13 @@ async def done(state: LifecycleState, runtime: Runtime[WorkflowDeps]) -> Lifecyc
         project = await s.get(Project, project_id, with_for_update=True)
         assert project is not None
         await _set_project_status(s, project, ProjectStatus.DEVELOPMENT, SYSTEM)
-    return {"outcome": "architecture_approved"}
+    if deps.settings.development_stage_enabled:
+        return {"dev": True}
+    return {"dev": False, "outcome": "architecture_approved"}
+
+
+def route_after_done(state: LifecycleState) -> str:
+    return "repo" if state.get("dev") else END
 
 
 def build_lifecycle_graph() -> StateGraph[LifecycleState, WorkflowDeps, LifecycleState, LifecycleState]:
@@ -534,8 +561,11 @@ def build_lifecycle_graph() -> StateGraph[LifecycleState, WorkflowDeps, Lifecycl
     g.add_edge("srs", "srs_approval")
     g.add_conditional_edges("srs_approval", route_after_approval, ["op_project", "srs", END])
     g.add_edge("op_project", "plan")
-    from app.workflows.design import add_design_stages
+    from app.workflows.design import DESIGN_STEPS, add_design_stages, add_halt
+    from app.workflows.development import add_development_stages
 
     add_design_stages(g, after="plan", done="done")
-    g.add_edge("done", END)
+    dev_steps = add_development_stages(g)
+    g.add_conditional_edges("done", route_after_done, ["repo", END])
+    add_halt(g, [*DESIGN_STEPS, *dev_steps])
     return g
