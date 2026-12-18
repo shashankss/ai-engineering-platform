@@ -80,3 +80,44 @@ Install Docker Desktop (WSL2 backend), confirm the open decisions, then start Ph
 1. Install Docker Desktop (WSL2) **or** provide a PostgreSQL + Redis instance, then run `make up && make smoke` and the integration tests (`TEST_POSTGRES_URL=... pytest -m integration`).
 2. Push `phase-1/foundation` and open a PR so CI runs the PostgreSQL tests.
 3. Start Phase 2 (OpenProject integration). This needs the OpenProject decision (bundled container vs existing instance).
+
+---
+
+## 2026-12-18 — Phase 2: OpenProject integration
+
+**Status:** Code complete on branch `phase-2/openproject` (based on `phase-1/foundation`). OpenProject is **bundled** in our Compose stack (the owner's decision). **Not yet run against a live OpenProject** (no Docker on this host).
+
+### Delivered
+- `ProjectTracker` port + `OpenProjectClient` adapter (API v3 HAL+JSON, apikey basic auth, retries with backoff and `Retry-After`, typed errors, cached status/priority/type lookups, a closed-inclusive status filter, pagination).
+- Configurable vocabulary mapping (status/type/priority) with stock-OpenProject defaults and JSON overrides in env.
+- Two-way sync engine (`app/services/openproject_sync.py`): row-level outbox push, duplicate-safe creates, lockVersion conflict retry, dependency → relation sync, inbound apply with echo suppression, import of work packages created in OpenProject, a periodic reconciler.
+- Webhook intake `POST /api/v1/webhooks/openproject`: HMAC verification (`X-OP-Signature`), deduplication, persist-then-ack, rejected calls audited. The worker processes the webhooks.
+- Task APIs: create (hierarchy rules epic → story → task/bug), list as a board, get, PATCH with `If-Match`, dependencies with cycle detection, "sync now".
+- Project health rules (green/amber/red from blocked ratio and sync errors) with `project.health_changed` events.
+- Worker cron jobs: push every 5 s, webhooks every 2 s, reconcile every 5 min.
+- Migration `0002` (sync-state columns plus a partial index on dirty tasks).
+- UI: the Project Workspace task tree (kinds, status select, dependency hints, per-task sync chip with links to OpenProject, add-task form with parent/kind rules and a "blocked by" option), OpenProject link/sync status and a "Sync now" button.
+- Compose: `openproject` (15, all-in-one) is now a default service on :8081 with a healthcheck. `deploy/openproject/README.md` covers bot user, least-privilege role, API token and webhook setup.
+
+### Test results (this host)
+| Check | Result |
+|---|---|
+| `pytest` backend | **87 passed, 3 skipped** (2 PostgreSQL + 1 live OpenProject) |
+| New coverage | client against HAL fixtures (14), sync engine against the in-memory tracker (14: hierarchy, adoption, echo no-op, lost-create dedupe, conflict retry, permanent vs retryable errors, relations, inbound apply, local-wins, import, reconcile idempotency), task API + webhooks (13) |
+| ruff, ruff format, mypy --strict | pass |
+| `alembic upgrade` / `check` / `downgrade` (SQLite) | pass |
+| Frontend vitest | 3 passed. eslint, tsc, build pass |
+| **Live OpenProject round trip** (`tests/integration/test_openproject_live.py`) | **NOT RUN**: needs Docker + bundled OpenProject + API key |
+| Phase 2 exit criterion ("a manual plan syncs both ways without duplicates after a forced retry") | verified against the in-memory tracker only. **Must be confirmed live** |
+
+### Assumptions to verify on a live instance
+- The webhook signature header is `X-OP-Signature: sha1=<hex>` (sha256 also accepted).
+- The `search` filter with operator `**` finds the `aiep-ref:` marker in descriptions.
+- `OPENPROJECT_ADDITIONAL__HOST__NAMES` lets the worker call `http://openproject` from inside the network.
+- OpenProject allows webhooks to the internal `http://api:8000` address.
+- The default status names (`Scheduled`, `In testing`, `On hold`, `Rejected`) exist and the bot's role may perform those transitions.
+
+### Next recommended action
+1. On a machine with Docker: `make up`, follow `deploy/openproject/README.md`, then run `pytest -m integration -k openproject` and a manual two-way check in the UI. Fix any assumption above that turns out wrong.
+2. Open PRs (`phase-1/foundation → main`, then `phase-2/openproject`) so CI runs the PostgreSQL tests.
+3. Phase 3 (OpenRouter + Supervisor) needs the **model slugs and budget** decision.

@@ -1,7 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { Badge } from "../components/Badge";
+import { TaskBoard } from "../components/TaskBoard";
 import { useLiveEvents } from "../hooks/useLiveEvents";
 
 export function ProjectPage() {
@@ -9,6 +10,11 @@ export function ProjectPage() {
   const project = useQuery({ queryKey: ["project", id], queryFn: () => api.getProject(id) });
   const timeline = useQuery({ queryKey: ["project", id, "timeline"], queryFn: () => api.timeline(id) });
   const live = useLiveEvents(id);
+  const qc = useQueryClient();
+  const sync = useMutation({
+    mutationFn: () => api.syncNow(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["project", id] }),
+  });
 
   if (project.isLoading) return <p>Loading…</p>;
   if (project.error || !project.data) return <p className="error">Project not found.</p>;
@@ -28,8 +34,11 @@ export function ProjectPage() {
         <pre className="requirement">{p.latest_requirement?.raw_text ?? "—"}</pre>
       </section>
       <section className="card">
-        <h2>Epics and tasks</h2>
-        <p className="muted">Tasks are created by the Supervisor and synchronised with OpenProject (Phases 2–3).</p>
+        <div className="page-head">
+          <h2>Epics and tasks</h2>
+          <OpenProjectStatus op={p.openproject} onSync={() => sync.mutate()} syncing={sync.isPending} />
+        </div>
+        <TaskBoard projectId={id} />
       </section>
       <section className="card">
         <h2>Activity <small>live: {live.status}</small></h2>
@@ -40,5 +49,22 @@ export function ProjectPage() {
         </ul>
       </section>
     </>
+  );
+}
+
+function OpenProjectStatus({ op, onSync, syncing }: {
+  op: { enabled: boolean; url: string | null; synced_at: string | null; sync_pending: boolean; error: string | null };
+  onSync: () => void; syncing: boolean;
+}) {
+  if (!op.enabled) return <small className="muted">OpenProject sync not configured</small>;
+  return (
+    <span className="op-status">
+      {op.error ? <span className="error" title={op.error}>OpenProject: sync error</span>
+        : op.sync_pending ? <span className="muted">OpenProject: sync pending…</span>
+        : op.url ? <a href={op.url} target="_blank" rel="noreferrer">Open in OpenProject</a>
+        : <span className="muted">OpenProject: not linked</span>}
+      {op.synced_at && <small className="muted"> · synced {new Date(op.synced_at).toLocaleTimeString()}</small>}
+      <button className="secondary" onClick={onSync} disabled={syncing}>Sync now</button>
+    </span>
   );
 }

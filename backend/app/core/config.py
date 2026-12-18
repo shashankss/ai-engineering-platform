@@ -34,6 +34,15 @@ class Settings(BaseSettings):
     # Service (agent/worker) tokens: comma separated "name:token" pairs.
     service_tokens: SecretStr = SecretStr("")
 
+    # OpenProject (system of record for tasks). Sync is disabled when URL or API key is empty.
+    openproject_url: str = ""
+    openproject_public_url: str = ""
+    openproject_api_key: SecretStr = SecretStr("")
+    openproject_webhook_secret: SecretStr = SecretStr("")
+    openproject_status_map: dict[str, str] = Field(default_factory=dict)
+    openproject_type_map: dict[str, str] = Field(default_factory=dict)
+    openproject_priority_map: dict[str, str] = Field(default_factory=dict)
+
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
     default_project_budget_usd: float = 25.0
 
@@ -59,9 +68,18 @@ class Settings(BaseSettings):
                 out[token] = name
         return out
 
+    @property
+    def openproject_enabled(self) -> bool:
+        return bool(self.openproject_url and self.openproject_api_key.get_secret_value())
+
     def secret_values(self) -> list[str]:
         """Concrete secret values to scrub from logs."""
-        vals = [self.jwt_secret.get_secret_value(), *self.parsed_service_tokens().keys()]
+        vals = [
+            self.jwt_secret.get_secret_value(),
+            *self.parsed_service_tokens().keys(),
+            self.openproject_api_key.get_secret_value(),
+            self.openproject_webhook_secret.get_secret_value(),
+        ]
         if self.bootstrap_admin_password:
             vals.append(self.bootstrap_admin_password.get_secret_value())
         return [v for v in vals if v and v not in _INSECURE_PLACEHOLDERS and len(v) >= 6]

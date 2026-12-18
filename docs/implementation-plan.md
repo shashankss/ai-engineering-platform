@@ -17,7 +17,7 @@ Each phase ends with: tests run → results logged in `docs/progress.md` → nex
 - **Tests:** unit (config, redaction, RBAC, outbox), DB integration (testcontainers or Compose Postgres), migration up/down, API contract tests.
 - **Exit:** `docker compose up` gives a healthy stack, login works, and creating an empty project emits an SSE event.
 
-## Phase 2 — OpenProject integration
+## Phase 2 — OpenProject integration 🟡 (code complete; live OpenProject test pending Docker)
 1. `ProjectTracker` port + `OpenProjectClient` (HAL parsing, lockVersion retries, type/status discovery, status map config).
 2. Outbox-driven sync worker with an idempotency log. Inbound webhook with HMAC. Reconciler.
 3. OpenProject service in Compose (bot user + API key bootstrap documented).

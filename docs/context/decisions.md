@@ -22,10 +22,16 @@ Format: date, decision, why. Add new entries at the bottom of each section.
 | 2026-12-18 | Git workflow: one branch per phase (`phase-N/<name>`), PR into `main` | Reviewable milestones |
 | 2026-12-18 | Commit author: `shashankss.sonawane <shashankss@users.noreply.github.com>` (repo-local config) | Public repo: keep the personal email out of history |
 
+| 2026-12-18 | **OpenProject is bundled** in our Compose stack (openproject/openproject:15 all-in-one, :8081) | Owner's decision |
+| 2026-12-18 | Phase 2 branched from `phase-1/foundation` (not yet merged) | Keeps PRs stacked and reviewable |
+| 2026-12-18 | Sync uses a row-level outbox (`openproject_sync_dirty`) and worker polling instead of enqueueing from the API | No queue client in the API; crash-safe; simple to reason about |
+| 2026-12-18 | Conflict policy: a pending local change wins on push (retried with fresh lockVersion); otherwise OpenProject wins inbound | Matches "OpenProject is authoritative" without losing in-flight user edits |
+| 2026-12-18 | Work packages created by people in OpenProject are imported as platform tasks | True two-way sync |
+| 2026-12-18 | Duplicate-safe creates: intent row in `external_sync_log` + `aiep-ref:<uuid>` marker in the description | OpenProject has no idempotency keys |
+
 ## Pending (need the owner's answer)
 
 1. **Docker host**: Docker Desktop (WSL2) on the dev machines, or a remote Linux host?
 2. **GitHub auth**: GitHub App (recommended) or fine-grained PAT. Org or user account. A dedicated test repo for agent PRs.
-3. **Models**: exact OpenRouter slugs for the Supervisor (OpenAI) and the Engineering Agent (Claude). Monthly budget.
-4. **OpenProject**: bundled container in our Compose (recommended to start) or an existing instance? *Blocks Phase 2.*
-5. **Auth**: local accounts now and OIDC later? Single team or multi-tenant?
+3. **Models**: exact OpenRouter slugs for the Supervisor (OpenAI) and the Engineering Agent (Claude). Monthly budget. *Blocks Phase 3.*
+4. **Auth**: local accounts now and OIDC later? Single team or multi-tenant?

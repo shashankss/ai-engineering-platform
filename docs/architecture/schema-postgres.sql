@@ -458,5 +458,25 @@ CREATE TRIGGER audit_events_append_only BEFORE UPDATE OR DELETE ON audit_events 
 
 INSERT INTO alembic_version (version_num) VALUES ('0001') RETURNING alembic_version.version_num;
 
+-- Running upgrade 0001 -> 0002
+
+ALTER TABLE projects ADD COLUMN openproject_sync_dirty BOOLEAN DEFAULT (true) NOT NULL;
+
+ALTER TABLE projects ADD COLUMN openproject_synced_at TIMESTAMP WITH TIME ZONE;
+
+ALTER TABLE projects ADD COLUMN openproject_reconciled_at TIMESTAMP WITH TIME ZONE;
+
+ALTER TABLE projects ADD COLUMN openproject_sync_error TEXT;
+
+ALTER TABLE task_dependencies ADD COLUMN openproject_sync_error TEXT;
+
+ALTER TABLE tasks ADD COLUMN openproject_sync_dirty BOOLEAN DEFAULT (true) NOT NULL;
+
+ALTER TABLE tasks ADD COLUMN openproject_sync_error TEXT;
+
+CREATE INDEX ix_tasks_sync_dirty ON tasks (project_id) WHERE openproject_sync_dirty;
+
+UPDATE alembic_version SET version_num='0002' WHERE alembic_version.version_num = '0001';
+
 COMMIT;
 

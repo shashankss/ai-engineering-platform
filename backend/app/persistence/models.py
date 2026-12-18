@@ -103,6 +103,10 @@ class Project(UUIDPKMixin, TimestampMixin, Base):
     health: Mapped[ProjectHealth] = mapped_column(enum_text(ProjectHealth), default=ProjectHealth.GREEN)
     owner_id: Mapped[uuid.UUID] = _fk("users.id", ondelete="RESTRICT")
     openproject_id: Mapped[int | None] = mapped_column(Integer)
+    openproject_sync_dirty: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    openproject_synced_at: Mapped[datetime | None] = mapped_column(TZ)
+    openproject_reconciled_at: Mapped[datetime | None] = mapped_column(TZ)
+    openproject_sync_error: Mapped[str | None] = mapped_column(Text)
     budget_usd: Mapped[Decimal | None] = mapped_column(Money)
     spent_usd: Mapped[Decimal] = mapped_column(Money, default=Decimal(0), server_default=text("0"))
     version: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
@@ -140,6 +144,12 @@ class Task(UUIDPKMixin, TimestampMixin, Base):
         Index("ix_tasks_project_id_status", "project_id", "status"),
         Index("ix_tasks_parent_id", "parent_id"),
         Index(
+            "ix_tasks_sync_dirty",
+            "project_id",
+            postgresql_where=text("openproject_sync_dirty"),
+            sqlite_where=text("openproject_sync_dirty = 1"),
+        ),
+        Index(
             "uq_tasks_openproject_id",
             "openproject_id",
             unique=True,
@@ -158,6 +168,9 @@ class Task(UUIDPKMixin, TimestampMixin, Base):
     assigned_agent: Mapped[str | None] = mapped_column(String(120))
     openproject_id: Mapped[int | None] = mapped_column(Integer)
     openproject_lock_version: Mapped[int | None] = mapped_column(Integer)
+    # Row-level outbox: set in the same transaction as a local change; the worker pushes and clears it.
+    openproject_sync_dirty: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    openproject_sync_error: Mapped[str | None] = mapped_column(Text)
     synced_at: Mapped[datetime | None] = mapped_column(TZ)
     version: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
 
@@ -179,6 +192,7 @@ class TaskDependency(Base):
         enum_text(DependencyRelation), default=DependencyRelation.BLOCKS
     )
     openproject_relation_id: Mapped[int | None] = mapped_column(Integer)
+    openproject_sync_error: Mapped[str | None] = mapped_column(Text)
 
 
 # --------------------------------------------------------------------------- agents & executions

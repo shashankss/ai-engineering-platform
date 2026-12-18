@@ -31,7 +31,20 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
 - Committed Phase 1 + context on `phase-1/foundation`.
 - Remote: `origin = https://github.com/shashankss/ai-engineering-platform.git` (public, was empty). Pushed `main` and `phase-1/foundation`.
 
-### Where to pick up next
+### 5. Owner: "confirm I can resume from another laptop"
+- Verified by an anonymous fresh clone of the public repo, a clean install, and the full backend + frontend test suites. All passed (same results as the working copy).
+
+### 6. Owner: "use bundled OpenProject in our stack and start Phase 2"
+- Branch `phase-2/openproject` (from `phase-1/foundation`). Phase 2 delivered. See `docs/progress.md` → Phase 2.
+- Results: backend 87 passed / 3 skipped, frontend 3 passed, all lint/type/migration checks green.
+- **Not verified live:** OpenProject round trip (no Docker). The assumptions to check are listed in progress.md.
+
+### Where to pick up next (updated after Phase 2)
+1. With Docker: `make up` → `deploy/openproject/README.md` setup → `pytest -m integration -k openproject` → manual two-way check in the UI.
+2. Open PRs for `phase-1/foundation` and `phase-2/openproject` so CI runs.
+3. Answer the model slugs/budget question, then start **Phase 3: OpenRouter + Supervisor agent**.
+
+### (Superseded) Where to pick up next after Phase 1
 1. On a machine with Docker: `cp .env.example .env` (set secrets), `make up`, `make smoke`, then run the PG integration tests (see README).
 2. Open a PR `phase-1/foundation → main` and let CI (with PostgreSQL) go green. Merge.
 3. Answer the pending decisions, then start **Phase 2: OpenProject integration**.
