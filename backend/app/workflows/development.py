@@ -106,8 +106,10 @@ async def pick_task(state: LifecycleState, runtime: Runtime[WorkflowDeps]) -> Li
     project_id, _ = _ids(state)
     await _mark(deps, state, "pick_task")
     seen = list(state.get("dev_seen") or [])
-    if int(state.get("dev_count") or 0) >= deps.settings.dev_max_tasks_per_run:
-        return {"dev_task": None}
+    after = "release_start" if deps.settings.qa_stage_enabled else "dev_done"
+    limit = deps.settings.dev_max_tasks_per_run
+    if limit and int(state.get("dev_count") or 0) >= limit:
+        return {"dev_task": None, "next": "dev_done"}
     agent = Principal(ActorType.AGENT, ENGINEER)
     async with deps.sessionmaker() as s, s.begin():
         # Replay safety: a task this node already started (before a crash) is resumed, not skipped.
@@ -124,7 +126,7 @@ async def pick_task(state: LifecycleState, runtime: Runtime[WorkflowDeps]) -> Li
             .limit(1)
         ) or await dev_svc.next_ready_task(s, project_id, set(seen))
         if task is None:
-            return {"dev_task": None}
+            return {"dev_task": None, "next": after}
         brief = await dev_svc.task_brief(s, task, state.get("srs"))
         if task.status != TaskStatus.IN_PROGRESS:
             await task_svc.update_task(s, agent, task, expected_version=None, status=TaskStatus.IN_PROGRESS)
@@ -150,6 +152,19 @@ async def pick_task(state: LifecycleState, runtime: Runtime[WorkflowDeps]) -> Li
         "pr_id": None,
         "ws_key": None,
         "ci": None,
+        "next": "workspace",
+        # Phase 6 per-task loop state
+        "dev_iter": 0,
+        "rework": 0,
+        "review_rounds": 0,
+        "bug_ids": [],
+        "fix_feedback": None,
+        "fix_out": None,
+        "code_review": None,
+        "escalation": None,
+        "task_outcome": None,
+        "task_reason": None,
+        "gate": None,
     }
 
 
@@ -199,7 +214,8 @@ def _bind_tools() -> Any:
 
 def _key(name: str) -> Callable[[LifecycleState], str]:
     def key(state: LifecycleState) -> str:
-        return f"{state['run_id']}:{name}:{_task_id(state)}"
+        # dev_iter grows with every fix round: pr.submit after a fix is a new A2A task (same PR, new commit)
+        return f"{state['run_id']}:{name}:{_task_id(state)}:{int(state.get('dev_iter') or 0)}"
 
     return key
 
@@ -362,22 +378,35 @@ async def ci_wait(state: LifecycleState, runtime: Runtime[WorkflowDeps]) -> Life
             ci = pr.ci_status
         if ci == CIStatus.PENDING:
             raise CIStillPending(f"CI for PR #{number} has not finished")
-    return {"ci": ci.value}
+    return {"ci": ci.value, "after_ci": "qa" if deps.settings.qa_stage_enabled else "task_result"}
 
 
 async def task_result(state: LifecycleState, runtime: Runtime[WorkflowDeps]) -> LifecycleState:
-    """CI passed (or the repo has no CI): the task waits for human review. CI failed: the task is blocked."""
+    """Final status of the task. With QA (Phase 6): done after review + merge, in_review when a person merges
+    on GitHub, blocked when stopped. Without QA (Phase 5): CI passed -> in_review, CI failed -> blocked."""
     deps = runtime.context
     project_id, _ = _ids(state)
     await _mark(deps, state, "task_result")
-    ci = CIStatus(str(state.get("ci") or "neutral"))
-    new_status = TaskStatus.BLOCKED if ci == CIStatus.FAILURE else TaskStatus.IN_REVIEW
+    outcome = state.get("task_outcome")
+    if outcome:
+        new_status = {"done": TaskStatus.DONE, "in_review": TaskStatus.IN_REVIEW}.get(
+            str(outcome), TaskStatus.BLOCKED
+        )
+    else:
+        ci = CIStatus(str(state.get("ci") or "neutral"))
+        new_status = TaskStatus.BLOCKED if ci == CIStatus.FAILURE else TaskStatus.IN_REVIEW
+    agent = Principal(ActorType.AGENT, ENGINEER)
     async with deps.sessionmaker() as s, s.begin():
         task = await s.get(Task, _task_id(state), with_for_update=True)
         if task is not None and task.status != new_status:
-            await task_svc.update_task(
-                s, Principal(ActorType.AGENT, ENGINEER), task, expected_version=None, status=new_status
-            )
+            await task_svc.update_task(s, agent, task, expected_version=None, status=new_status)
+        if new_status == TaskStatus.DONE:
+            for bug_id in state.get("bug_ids") or []:  # the rework bugs were fixed by the merged change
+                bug = await s.get(Task, uuid.UUID(bug_id), with_for_update=True)
+                if bug is not None and bug.status != TaskStatus.DONE:
+                    await task_svc.update_task(s, agent, bug, expected_version=None, status=TaskStatus.DONE)
+            if task is not None:
+                await dev_svc.roll_up_done(s, task, agent)
     key = str(state.get("ws_key") or "")
     if key and deps.workspaces is not None:
         try:
@@ -386,8 +415,10 @@ async def task_result(state: LifecycleState, runtime: Runtime[WorkflowDeps]) -> 
                 await dev_svc.mark_destroyed(s, key)
         except ToolsUnavailable as exc:  # the sandbox reaper removes it after its TTL anyway
             log.warning("workspace_destroy_failed", workspace=key, error=str(exc)[:200])
-    log.info("task_developed", project_id=str(project_id), task_id=str(_task_id(state)), ci=ci.value)
-    return {"dev_count": int(state.get("dev_count") or 0) + 1}
+    log.info(
+        "task_developed", project_id=str(project_id), task_id=str(_task_id(state)), status=new_status.value
+    )
+    return {"dev_count": int(state.get("dev_count") or 0) + 1, "task_outcome": None, "gate": None}
 
 
 async def dev_done(state: LifecycleState, runtime: Runtime[WorkflowDeps]) -> LifecycleState:
@@ -399,7 +430,11 @@ async def dev_done(state: LifecycleState, runtime: Runtime[WorkflowDeps]) -> Lif
 
 
 def _route_pick(state: LifecycleState) -> str:
-    return "workspace" if state.get("dev_task") else "dev_done"
+    return "workspace" if state.get("dev_task") else str(state.get("next") or "dev_done")
+
+
+def _route_ci(state: LifecycleState) -> str:
+    return str(state.get("after_ci") or "task_result")
 
 
 def _route_wait(name: str) -> Callable[[LifecycleState], str]:
@@ -431,9 +466,9 @@ def add_development_stages(g: StateGraph[Any, Any, Any, Any]) -> list[str]:
     g.add_node("task_result", task_result, retry_policy=TOOLS_RETRY)
     g.add_node("dev_done", dev_done)
     g.add_edge("repo", "pick_task")
-    g.add_conditional_edges("pick_task", _route_pick, ["workspace", "dev_done"])
+    g.add_conditional_edges("pick_task", _route_pick, ["workspace", "dev_done", "release_start"])
     g.add_edge("workspace", "implement")
-    g.add_edge("ci_wait", "task_result")
+    g.add_conditional_edges("ci_wait", _route_ci, ["task_result", "qa"])
     g.add_edge("task_result", "pick_task")
     g.add_edge("dev_done", END)
     return [name for name, *_ in STEPS]

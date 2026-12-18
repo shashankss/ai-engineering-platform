@@ -25,10 +25,12 @@ from app.integrations.storage.local import LocalArtifactStore
 from app.integrations.tools.http import GatewayWorkspaces
 from app.integrations.tools.port import WorkspaceProvisioner
 from app.persistence.db import Database
+from app.services import approvals as approval_svc
 from app.services import delegation
 from app.services import development as dev_svc
 from app.services import workflows as wf_svc
 from app.services.agents import refresh_registry
+from app.services.notifications import notify_pending
 from app.services.openproject_sync import OpenProjectSync
 from app.services.webhooks import process_github_webhooks, process_openproject_webhooks
 from app.workflows.checkpoint import open_checkpointer
@@ -227,6 +229,22 @@ async def ci_poll_job(ctx: dict[str, Any]) -> dict[str, int] | None:
     return counts
 
 
+async def approval_expiry_job(ctx: dict[str, Any]) -> int:
+    """Expire pending approvals past their due time; the waiting runs resume with decision "expired"."""
+    async with ctx["db"].sessionmaker() as session, session.begin():
+        expired = await approval_svc.expire_due(session)
+    if expired:
+        log.info("approvals_expired", count=len(expired))
+    return len(expired)
+
+
+async def notify_job(ctx: dict[str, Any]) -> int:
+    settings: Settings = ctx["settings"]
+    return await notify_pending(
+        ctx["db"].sessionmaker, ctx["redis_events"], settings.notify_webhook_url, settings.public_base_url
+    )
+
+
 EVERY_SECOND = set(range(60))
 
 
@@ -243,6 +261,8 @@ class WorkerSettings:
         a2a_reconcile_job,
         github_webhooks_job,
         ci_poll_job,
+        approval_expiry_job,
+        notify_job,
     ]
     cron_jobs = [
         # Relay is idempotent and uses SKIP LOCKED; every second keeps SSE latency low.
@@ -262,6 +282,8 @@ class WorkerSettings:
         cron(a2a_reconcile_job, second={15, 45}, unique=True),
         cron(github_webhooks_job, second=set(range(1, 60, 2)), unique=True),
         cron(ci_poll_job, second=set(range(5, 60, 10)), unique=True),
+        cron(approval_expiry_job, second={20}, unique=True),
+        cron(notify_job, second=set(range(3, 60, 10)), unique=True),
     ]
     on_startup = startup
     on_shutdown = shutdown

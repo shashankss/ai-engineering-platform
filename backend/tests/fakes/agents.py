@@ -42,6 +42,13 @@ from aiep_contracts.engineering import (
     FieldSpec,
     SchemaDesign,
 )
+from aiep_contracts.quality import (
+    SKILL_CODE_REVIEW,
+    SKILL_DELIVERABLE,
+    SKILL_FIX,
+    CodeReview,
+    DeliverableReport,
+)
 from aiep_contracts.skills import (
     SKILL_FAILURE_KEY,
     SKILL_RESULT_KEY,
@@ -202,6 +209,44 @@ def pr_output(request: SkillRequest, number: int = 1, sha: str = "a" * 40) -> Pr
     )
 
 
+def code_review(verdict: str = "approve", security: bool = False) -> CodeReview:
+    findings: list[dict[str, Any]] = []
+    if verdict == "request_changes":
+        findings.append(
+            {
+                "severity": "high",
+                "area": "correctness",
+                "file": "app/models.py",
+                "description": "No validation",
+            }
+        )
+    if security:
+        findings.append({"severity": "critical", "area": "security", "description": "Hard-coded secret"})
+    return CodeReview.model_validate(
+        {
+            "verdict": verdict,
+            "summary": "Reviewed.",
+            "findings": findings,
+            "acceptance_coverage": {"AC-1": "covered"},
+        }
+    )
+
+
+def deliverable(verdict: str = "ready") -> DeliverableReport:
+    return DeliverableReport.model_validate(
+        {
+            "verdict": verdict,
+            "summary": "All must requirements delivered." if verdict == "ready" else "Gaps remain.",
+            "requirement_coverage": {
+                "FR-1": "covered",
+                "FR-2": "covered" if verdict == "ready" else "missing",
+            },
+            "gaps": [] if verdict == "ready" else ["FR-2 is not delivered"],
+            "release_notes": "## Release 1\n- Tasks",
+        }
+    )
+
+
 Handler = Callable[[SkillRequest], dict[str, Any]]
 
 
@@ -212,7 +257,15 @@ def supervisor_card(url: str = SUPERVISOR_URL) -> AgentCard:
         url=url + "/a2a",
         version="0.1.0",
         skills=[
-            AgentSkill(id=s, name=s) for s in (SKILL_ANALYZE, SKILL_SRS, SKILL_PLAN, SKILL_ARCH_VALIDATE)
+            AgentSkill(id=s, name=s)
+            for s in (
+                SKILL_ANALYZE,
+                SKILL_SRS,
+                SKILL_PLAN,
+                SKILL_ARCH_VALIDATE,
+                SKILL_CODE_REVIEW,
+                SKILL_DELIVERABLE,
+            )
         ],
     )
 
@@ -225,7 +278,15 @@ def engineering_card(url: str = ENGINEERING_URL) -> AgentCard:
         version="0.1.0",
         skills=[
             AgentSkill(id=s, name=s)
-            for s in (SKILL_ARCHITECTURE, SKILL_SCHEMA, SKILL_API, SKILL_IMPLEMENT, SKILL_TESTS, SKILL_PR)
+            for s in (
+                SKILL_ARCHITECTURE,
+                SKILL_SCHEMA,
+                SKILL_API,
+                SKILL_IMPLEMENT,
+                SKILL_TESTS,
+                SKILL_FIX,
+                SKILL_PR,
+            )
         ],
     )
 
@@ -256,6 +317,11 @@ class FakeAgentClient:
                 mode="json"
             ),
             SKILL_PR: lambda r: pr_output(r).model_dump(mode="json"),
+            SKILL_FIX: lambda r: implemented("Fixed the failing assertion in app/models.py.").model_dump(
+                mode="json"
+            ),
+            SKILL_CODE_REVIEW: lambda r: code_review().model_dump(mode="json"),
+            SKILL_DELIVERABLE: lambda r: deliverable().model_dump(mode="json"),
         }
         self.requests: list[SkillRequest] = []
         self.sent_to: list[str] = []

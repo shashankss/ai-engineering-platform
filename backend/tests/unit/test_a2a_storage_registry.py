@@ -173,6 +173,7 @@ class TestRegistry:
         a = agents[0]
         assert (a["name"], a["role"], a["default_model"]) == ("supervisor-agent", "supervisor", "m:free")
         skills = ["requirements.analyze", "srs.generate", "plan.decompose", "architecture.validate"]
+        skills += ["code.review", "deliverable.validate"]
         assert a["skills"] == skills
         assert a["circuit"] == "closed"
         assert (a["active_executions"], a["failed_last_24h"]) == (0, 0)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -12,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 
 from app.api.v1 import api_router
+from app.api.v1.metrics import observe_request
 from app.core.config import Settings, get_settings
 from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging, get_logger
@@ -93,7 +95,15 @@ def create_app(
         structlog.contextvars.bind_contextvars(
             trace_id=trace_id, path=request.url.path, method=request.method
         )
+        started = time.perf_counter()
         response = await call_next(request)
+        route = request.scope.get("route")
+        observe_request(
+            request.method,
+            getattr(route, "path", "unmatched"),  # the route template, never the raw path (bounded labels)
+            response.status_code,
+            time.perf_counter() - started,
+        )
         response.headers["X-Request-ID"] = trace_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response

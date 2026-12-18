@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 
-from app.integrations.github.port import CIResult, GitHubError, PullInfo, RepoInfo, summarize
+from app.integrations.github.port import FAILED, CIResult, GitHubError, PullInfo, RepoInfo, summarize
 
 RETRYABLE = {429, 500, 502, 503, 504}
 
@@ -36,6 +36,23 @@ class GitHubClient:
 
     async def aclose(self) -> None:
         await self._http.aclose()
+
+    async def _put(self, path: str, body: dict[str, Any]) -> Any:
+        try:
+            resp = await self._http.put(path, json=body)
+        except httpx.TransportError as exc:
+            raise GitHubError(f"GitHub unreachable: {type(exc).__name__}", retryable=True) from exc
+        if resp.status_code >= 400:
+            try:
+                msg = str(resp.json().get("message", ""))[:300]
+            except ValueError:
+                msg = resp.text[:300]
+            raise GitHubError(
+                f"GitHub {resp.status_code}: {msg}",
+                status=resp.status_code,
+                retryable=resp.status_code in RETRYABLE,
+            )
+        return resp.json() if resp.content else None
 
     async def _get(self, path: str, **params: Any) -> Any:
         last: GitHubError | None = None
@@ -87,6 +104,47 @@ class GitHubClient:
             head_sha=str(r["head"]["sha"]),
             base_ref=str(r["base"]["ref"]),
         )
+
+    async def pull_files(self, full_name: str, number: int) -> list[dict[str, Any]]:
+        files = await self._get(f"/repos/{full_name}/pulls/{number}/files", per_page=100)
+        return [
+            {
+                "filename": f.get("filename", ""),
+                "status": f.get("status", "modified"),
+                "additions": int(f.get("additions") or 0),
+                "deletions": int(f.get("deletions") or 0),
+                "patch": str(f.get("patch") or "")[:40_000],
+            }
+            for f in files
+        ]
+
+    async def failure_details(self, full_name: str, sha: str, limit: int = 8000) -> str:
+        runs = (await self._get(f"/repos/{full_name}/commits/{sha}/check-runs", per_page=100)).get(
+            "check_runs"
+        ) or []
+        lines: list[str] = []
+        for r in runs:
+            if r.get("conclusion") not in FAILED:
+                continue
+            out = r.get("output") or {}
+            lines.append(f"Check '{r.get('name')}' {r.get('conclusion')}: {out.get('title') or ''}".strip())
+            for part in (out.get("summary"), out.get("text")):
+                if part:
+                    lines.append(str(part)[:2000])
+            if (out.get("annotations_count") or 0) > 0:
+                notes = await self._get(f"/repos/{full_name}/check-runs/{r['id']}/annotations", per_page=50)
+                for a in notes:
+                    where = f"{a.get('path')}:{a.get('start_line')}"
+                    lines.append(f"  {where}: {a.get('annotation_level')}: {a.get('message')}")
+        text = "\n".join(lines) or "CI failed (no details were reported by the checks)."
+        return text[:limit]
+
+    async def merge_pull(self, full_name: str, number: int, sha: str, title: str) -> str:
+        r = await self._put(
+            f"/repos/{full_name}/pulls/{number}/merge",
+            {"sha": sha, "merge_method": "squash", "commit_title": title},
+        )
+        return str((r or {}).get("sha") or "")
 
     async def ci_status(self, full_name: str, sha: str) -> CIResult:
         runs = await self._get(f"/repos/{full_name}/commits/{sha}/check-runs", per_page=100)

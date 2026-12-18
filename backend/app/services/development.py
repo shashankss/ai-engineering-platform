@@ -128,6 +128,25 @@ async def task_brief(s: AsyncSession, task: Task, srs: dict[str, Any] | None) ->
     )
 
 
+async def roll_up_done(s: AsyncSession, task: Task, actor: Principal) -> int:
+    """Mark parents (story, epic) done once all their children are done. Returns how many were closed."""
+    from app.services import tasks as task_svc
+
+    closed = 0
+    parent_id = task.parent_id
+    while parent_id is not None:
+        parent = await s.get(Task, parent_id, with_for_update=True)
+        if parent is None or parent.status == TaskStatus.DONE:
+            break
+        children = (await s.scalars(select(Task.status).where(Task.parent_id == parent.id))).all()
+        if any(st not in (TaskStatus.DONE, TaskStatus.CANCELLED) for st in children):
+            break
+        await task_svc.update_task(s, actor, parent, expected_version=None, status=TaskStatus.DONE)
+        closed += 1
+        parent_id = parent.parent_id
+    return closed
+
+
 # --------------------------------------------------------------------------- workspace and tool access
 
 
