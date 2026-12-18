@@ -62,7 +62,7 @@ export interface Problem { type: string; title: string; status: number; detail?:
 export type WorkflowStatus = "queued" | "running" | "interrupted" | "completed" | "failed" | "cancelled";
 export interface WorkflowRun {
   id: string; project_id: string; graph_name: string; status: WorkflowStatus; current_node: string | null;
-  pending_interrupt: { kind?: string; approval_id?: string; type?: string } | null; outcome: string | null;
+  pending_interrupt: { kind?: string; approval_id?: string; type?: string; a2a_task_id?: string; skill?: string; node?: string } | null; outcome: string | null;
   error: string | null; attempts: number; started_at: string | null; finished_at: string | null;
   created_at: string; updated_at: string;
 }
@@ -72,14 +72,18 @@ export type ApprovalDecision = "approve" | "request_changes" | "reject";
 export interface Approval {
   id: string; project_id: string; project_name: string | null; workflow_run_id: string | null; type: string;
   status: ApprovalStatus; requested_by: string; decided_by: string | null; decision_comment: string | null;
-  context: Record<string, unknown> & { srs_artifact_id?: string; revision?: number; title?: string; summary?: string; revisions_left?: number };
+  context: Record<string, unknown> & {
+    srs_artifact_id?: string; revision?: number; title?: string; summary?: string; revisions_left?: number;
+    architecture_artifact_id?: string; schema_artifact_id?: string; api_artifact_id?: string; review_artifact_id?: string;
+    supervisor_verdict?: string; findings?: number;
+  };
   due_at: string | null; decided_at: string | null; created_at: string;
 }
 
 export interface Agent {
   id: string; name: string; role: string; card_url: string; default_model: string | null; enabled: boolean;
   last_seen_at: string | null; skills: string[]; description: string | null; version: string | null;
-  active_executions: number; failed_last_24h: number;
+  active_executions: number; failed_last_24h: number; circuit: "closed" | "open" | "half_open";
 }
 
 export type ExecutionStatus = "queued" | "running" | "waiting" | "succeeded" | "failed" | "cancelled";
@@ -95,7 +99,7 @@ export interface LLMCall {
 }
 export interface A2AMessageRef { message_id: string; direction: string; role: string; parts_summary: Record<string, unknown>; created_at: string }
 export interface A2ATaskRef { id: string; remote_task_id: string; agent_url: string; state: string; last_event_at: string | null; messages: A2AMessageRef[] }
-export interface ExecutionDetail extends Execution { llm_calls: LLMCall[]; a2a_tasks: A2ATaskRef[] }
+export interface ExecutionDetail extends Execution { llm_calls: LLMCall[]; a2a_tasks: A2ATaskRef[]; artifacts: Artifact[] }
 
 export type ArtifactKind = "analysis" | "srs" | "plan" | "architecture" | "schema" | "api_spec" | "test_report" | "log" | "llm_trace" | "deploy_doc";
 export interface Artifact {
@@ -115,3 +119,25 @@ export interface PlanItem {
   depends_on?: string[]; acceptance_criteria?: string[]; stories?: PlanItem[]; tasks?: PlanItem[];
 }
 export interface WorkPlan { summary?: string; epics: PlanItem[] }
+
+// ---------------------------------------------------------------- Phase 4: architecture documents
+export interface ArchComponent { name: string; responsibility: string; technology?: string; interfaces?: string[] }
+export interface DecisionRecord { id: string; title: string; decision: string; rationale: string; alternatives?: string[] }
+export interface ArchitectureDesign {
+  overview: string; style?: string; components: ArchComponent[]; data_flows?: string[]; decisions?: DecisionRecord[];
+  deployment?: string; security?: string; risks?: string[];
+  requirement_mapping?: { requirement_id: string; approach: string }[]; diagram_mermaid?: string;
+}
+export interface SchemaDesign {
+  entities: { name: string; description?: string; fields: { name: string; type: string; nullable?: boolean; description?: string }[]; relations?: string[] }[];
+  indexes?: string[]; notes?: string;
+}
+export interface ApiDesign {
+  base_path?: string; auth_scheme?: string; error_format?: string;
+  endpoints: { method: string; path: string; summary: string; request?: string; response?: string; auth?: string; requirement_ids?: string[] }[];
+}
+export interface ArchitectureReview {
+  verdict: "accept" | "revise"; summary: string;
+  findings: { severity: string; area: string; description: string; suggestion?: string }[];
+  requirement_coverage: Record<string, string>;
+}

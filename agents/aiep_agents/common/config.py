@@ -27,10 +27,20 @@ class AgentSettings(BaseSettings):
     llm_timeout_seconds: float = 180.0
     supervisor_model: str = "z-ai/glm-5.3:free"
     supervisor_fallback_models: str = "google/gemma-4-31b-it:free,openrouter/free"
+    engineering_model: str = "nvidia/nemotron-3-ultra-550b-a55b:free"
+    engineering_fallback_models: str = "z-ai/glm-5.3:free,openrouter/free"
+
+    @staticmethod
+    def _split(raw: str) -> list[str]:
+        return [m.strip() for m in raw.split(",") if m.strip()]
 
     @property
     def supervisor_fallbacks(self) -> list[str]:
-        return [m.strip() for m in self.supervisor_fallback_models.split(",") if m.strip()]
+        return self._split(self.supervisor_fallback_models)
+
+    @property
+    def engineering_fallbacks(self) -> list[str]:
+        return self._split(self.engineering_fallback_models)
 
     def secret_values(self) -> list[str]:
         vals = [self.agent_a2a_token.get_secret_value(), self.openrouter_api_key.get_secret_value()]

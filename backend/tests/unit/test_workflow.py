@@ -8,21 +8,15 @@ guard; stale-run recovery; and that only human approvers can decide.
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
-import fakeredis
 import pytest
 from aiep_contracts.supervisor import SKILL_ANALYZE, SKILL_PLAN, SKILL_SRS
-from httpx import AsyncClient
-from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.runtime import Runtime
-from langgraph.types import RetryPolicy
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 
-from app.core.config import Settings
 from app.core.locks import exclusive
 from app.domain.enums import (
     ApprovalStatus,
@@ -33,7 +27,6 @@ from app.domain.enums import (
     UserRole,
     WorkflowStatus,
 )
-from app.integrations.storage.local import MemoryArtifactStore
 from app.persistence.base import utcnow
 from app.persistence.db import Database
 from app.persistence.models import (
@@ -50,88 +43,13 @@ from app.persistence.models import (
     WorkflowRun,
 )
 from app.services import workflows as wf_svc
-from app.services.agents import refresh_registry
 from app.workflows import lifecycle
-from app.workflows.lifecycle import WorkflowDeps
-from app.workflows.runner import WorkflowRunner, lock_name
+from app.workflows.runner import lock_name
 from tests.conftest import login, make_user
-from tests.fakes.agents import SUPERVISOR_URL, Fail, FakeAgentClient
+from tests.fakes.agents import Fail
+from tests.fakes.env import Env
 
-REQ = "Build a to-do app for small teams with task assignment and due dates."
-
-
-@dataclass
-class Env:
-    client: AsyncClient
-    db: Database
-    agents: FakeAgentClient
-    store: MemoryArtifactStore
-    runner: WorkflowRunner
-    settings: Settings
-    admin: dict[str, str]
-
-    async def create_project(self, **extra: Any) -> str:
-        r = await self.client.post(
-            "/api/v1/projects",
-            headers=self.admin,
-            json={"name": "Team To-do", "requirement_text": REQ, **extra},
-        )
-        assert r.status_code == 202, r.text
-        return str(r.json()["id"])
-
-    async def dispatch(self) -> list[str]:
-        """What the worker does: claim queued runs and run each."""
-        async with self.db.sessionmaker() as s, s.begin():
-            claimed = await wf_svc.claim_queued(s)
-        return [await self.runner.run(run_id) for run_id in claimed]
-
-    async def workflow(self, pid: str) -> dict[str, Any]:
-        r = await self.client.get(f"/api/v1/projects/{pid}/workflow", headers=self.admin)
-        assert r.status_code == 200, r.text
-        return dict(r.json())
-
-    async def pending_approval(self, pid: str) -> dict[str, Any]:
-        r = await self.client.get(f"/api/v1/approvals?status=pending&project_id={pid}", headers=self.admin)
-        items = r.json()
-        assert len(items) == 1, items
-        return dict(items[0])
-
-    async def decide(
-        self,
-        approval_id: str,
-        decision: str,
-        comment: str | None = None,
-        headers: dict[str, str] | None = None,
-    ) -> Any:
-        return await self.client.post(
-            f"/api/v1/approvals/{approval_id}/decision",
-            headers=headers or self.admin,
-            json={"decision": decision, "comment": comment},
-        )
-
-    async def count(self, model: Any, *where: Any) -> int:
-        async with self.db.sessionmaker() as s:
-            return int(await s.scalar(select(func.count()).select_from(model).where(*where)) or 0)
-
-
-@pytest.fixture(autouse=True)
-def fast_retries(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        lifecycle,
-        "AGENT_RETRY",
-        RetryPolicy(max_attempts=3, initial_interval=0.01, jitter=False, retry_on=lifecycle._retryable),
-    )
-
-
-@pytest.fixture
-async def env(client: AsyncClient, db: Database, settings: Settings, admin_headers: dict[str, str]) -> Env:
-    agents = FakeAgentClient()
-    store = MemoryArtifactStore()
-    await refresh_registry(db.sessionmaker, agents, [SUPERVISOR_URL])
-    deps = WorkflowDeps(sessionmaker=db.sessionmaker, agents=agents, store=store, settings=settings)
-    runner = WorkflowRunner(deps, InMemorySaver(), fakeredis.FakeAsyncRedis())
-    client._transport.app.state.artifacts = store  # type: ignore[attr-defined]  # API reads the same store
-    return Env(client, db, agents, store, runner, settings, admin_headers)
+pytestmark = pytest.mark.usefixtures("fast_retries")
 
 
 class TestHappyPath:
@@ -178,7 +96,7 @@ class TestHappyPath:
         assert (await env.workflow(pid))["status"] == "queued"
         assert await env.dispatch() == ["completed"]
         wf = await env.workflow(pid)
-        assert (wf["status"], wf["outcome"]) == ("completed", "planned")
+        assert (wf["status"], wf["outcome"]) == ("completed", "architecture_approved")
 
         async with env.db.sessionmaker() as s:
             tasks = (await s.scalars(select(Task).order_by(Task.created_at))).all()
@@ -213,8 +131,8 @@ class TestHappyPath:
             a["kind"]
             for a in (await env.client.get(f"/api/v1/projects/{pid}/artifacts", headers=env.admin)).json()
         ]
-        assert sorted(kinds) == ["analysis", "plan", "srs"]
-        assert await env.count(LLMCall) == 3
+        assert sorted(kinds) == ["analysis", "api_spec", "architecture", "plan", "review", "schema", "srs"]
+        assert await env.count(LLMCall) == 7  # 3 Supervisor planning + 3 Engineering design + 1 review
         assert await env.count(AuditEvent, AuditEvent.event_type == "plan.applied") == 1
         assert await env.count(AuditEvent, AuditEvent.event_type == "workflow.completed") == 1
 

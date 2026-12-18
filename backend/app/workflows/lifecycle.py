@@ -12,6 +12,7 @@ LangGraph re-runs a node that failed or was interrupted, so every side effect is
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal, TypedDict
 
@@ -32,6 +33,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.circuit import CircuitBreaker
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.domain.enums import (
@@ -66,6 +68,17 @@ class WorkflowDeps:
     agents: AgentClient
     store: ArtifactStore
     settings: Settings
+    redis: Any = None  # circuit breakers; None disables them (tests)
+
+    def breakers(self) -> Callable[[str], CircuitBreaker] | None:
+        if self.redis is None:
+            return None
+        return lambda agent: CircuitBreaker(
+            self.redis,
+            agent,
+            threshold=self.settings.circuit_breaker_threshold,
+            cooldown_seconds=self.settings.circuit_breaker_cooldown_seconds,
+        )
 
 
 class LifecycleState(TypedDict, total=False):
@@ -82,6 +95,22 @@ class LifecycleState(TypedDict, total=False):
     plan_artifact_id: str
     tasks_created: int
     outcome: str
+    # Stages 5-7 (app/workflows/design.py)
+    steps: dict[str, dict[str, Any]]
+    halt: dict[str, Any] | None
+    arch: dict[str, Any]
+    arch_artifact_id: str
+    schema_design: dict[str, Any]
+    schema_artifact_id: str
+    api_design: dict[str, Any]
+    api_artifact_id: str
+    review: dict[str, Any]
+    review_artifact_id: str
+    arch_revision: int
+    arch_auto_revisions: int
+    arch_human_revisions: int
+    arch_feedback: str | None
+    arch_next: str
 
 
 class InvalidAgentOutput(Exception):
@@ -477,9 +506,15 @@ async def apply_plan(
 
 
 async def done(state: LifecycleState, runtime: Runtime[WorkflowDeps]) -> LifecycleState:
-    """End of v1. Phase 4 continues with architecture (stage 5) from here."""
-    await _mark(runtime.context, state, "done")
-    return {"outcome": "planned"}
+    """End of graph v2: architecture approved; the project is ready for development (stage 8, Phase 5)."""
+    deps = runtime.context
+    project_id, _ = _ids(state)
+    async with deps.sessionmaker() as s, s.begin():
+        await _enter(s, state, "done")
+        project = await s.get(Project, project_id, with_for_update=True)
+        assert project is not None
+        await _set_project_status(s, project, ProjectStatus.DEVELOPMENT, SYSTEM)
+    return {"outcome": "architecture_approved"}
 
 
 def build_lifecycle_graph() -> StateGraph[LifecycleState, WorkflowDeps, LifecycleState, LifecycleState]:
@@ -499,6 +534,8 @@ def build_lifecycle_graph() -> StateGraph[LifecycleState, WorkflowDeps, Lifecycl
     g.add_edge("srs", "srs_approval")
     g.add_conditional_edges("srs_approval", route_after_approval, ["op_project", "srs", END])
     g.add_edge("op_project", "plan")
-    g.add_edge("plan", "done")
+    from app.workflows.design import add_design_stages
+
+    add_design_stages(g, after="plan", done="done")
     g.add_edge("done", END)
     return g

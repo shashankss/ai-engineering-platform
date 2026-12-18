@@ -283,7 +283,16 @@ class ToolInvocation(UUIDPKMixin, TimestampMixin, Base):
 
 class A2ATask(UUIDPKMixin, TimestampMixin, Base):
     __tablename__ = "a2a_tasks"
-    __table_args__ = (Index("ix_a2a_tasks_state_last_event_at", "state", "last_event_at"),)
+    __table_args__ = (
+        Index("ix_a2a_tasks_state_last_event_at", "state", "last_event_at"),
+        Index(
+            "uq_a2a_tasks_idempotency_key",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+            sqlite_where=text("idempotency_key IS NOT NULL"),
+        ),
+    )
 
     execution_id: Mapped[uuid.UUID] = _fk("agent_executions.id")
     remote_task_id: Mapped[str] = mapped_column(String(200), unique=True)
@@ -292,6 +301,10 @@ class A2ATask(UUIDPKMixin, TimestampMixin, Base):
     state: Mapped[A2ATaskState] = mapped_column(enum_text(A2ATaskState), default=A2ATaskState.SUBMITTED)
     callback_token_hash: Mapped[str | None] = mapped_column(String(128))
     last_event_at: Mapped[datetime | None] = mapped_column(TZ)
+    # Async delegation (Phase 4): one live task per workflow step. Cleared when a failed task is superseded.
+    idempotency_key: Mapped[str | None] = mapped_column(String(255))
+    # The terminal A2A Task as received (callback or tasks/get); the skill result is read from it.
+    result: Mapped[dict[str, Any] | None] = mapped_column()
 
 
 class A2AMessage(UUIDPKMixin, Base):

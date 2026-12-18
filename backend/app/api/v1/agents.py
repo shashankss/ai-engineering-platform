@@ -6,15 +6,24 @@ import uuid
 from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 from sqlalchemy import func, select
 
 from app.api.deps import SessionDep, ViewerDep
+from app.core.circuit import CircuitBreaker
 from app.core.errors import NotFound
 from app.domain.enums import ExecutionStatus
-from app.domain.schemas import A2AMessageOut, A2ATaskOut, AgentOut, ExecutionDetail, ExecutionOut, LLMCallOut
+from app.domain.schemas import (
+    A2AMessageOut,
+    A2ATaskOut,
+    AgentOut,
+    ArtifactOut,
+    ExecutionDetail,
+    ExecutionOut,
+    LLMCallOut,
+)
 from app.persistence.base import utcnow
-from app.persistence.models import A2AMessage, A2ATask, AgentDefinition, AgentExecution, LLMCall
+from app.persistence.models import A2AMessage, A2ATask, AgentDefinition, AgentExecution, Artifact, LLMCall
 from app.services.agents import card_skills
 from app.services.projects import ACTIVE_EXECUTION_STATES
 
@@ -22,7 +31,8 @@ router = APIRouter(tags=["agents"])
 
 
 @router.get("/agents", response_model=list[AgentOut])
-async def list_agents(_: ViewerDep, session: SessionDep) -> list[AgentOut]:
+async def list_agents(_: ViewerDep, session: SessionDep, request: Request) -> list[AgentOut]:
+    settings = request.app.state.settings
     agents = (await session.scalars(select(AgentDefinition).order_by(AgentDefinition.name))).all()
     active = dict(
         (
@@ -56,6 +66,9 @@ async def list_agents(_: ViewerDep, session: SessionDep) -> list[AgentOut]:
             version=(a.card or {}).get("version"),
             active_executions=active.get(a.id, 0),
             failed_last_24h=failed.get(a.id, 0),
+            circuit=await CircuitBreaker(
+                request.app.state.redis, a.name, cooldown_seconds=settings.circuit_breaker_cooldown_seconds
+            ).state(),
         )
         for a in agents
     ]
@@ -112,6 +125,14 @@ async def get_execution(execution_id: uuid.UUID, _: ViewerDep, session: SessionD
         )
     base = ExecutionOut.model_validate(ex).model_dump()
     base["agent_name"] = agent.name if agent else None
+    arts = (
+        (await session.scalars(select(Artifact).where(Artifact.a2a_task_id.in_([t.id for t in tasks])))).all()
+        if tasks
+        else []
+    )
     return ExecutionDetail(
-        **base, llm_calls=[LLMCallOut.model_validate(c) for c in calls], a2a_tasks=task_out
+        **base,
+        llm_calls=[LLMCallOut.model_validate(c) for c in calls],
+        a2a_tasks=task_out,
+        artifacts=[ArtifactOut.model_validate(a) for a in arts],
     )

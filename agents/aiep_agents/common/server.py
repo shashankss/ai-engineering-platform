@@ -17,8 +17,11 @@ import contextlib
 import hmac
 import uuid
 from collections import OrderedDict
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from typing import Any
 
+import httpx
 import structlog
 from aiep_contracts.a2a import (
     CARD_PATH,
@@ -26,6 +29,7 @@ from aiep_contracts.a2a import (
     INVALID_PARAMS,
     INVALID_REQUEST,
     METHOD_NOT_FOUND,
+    NOTIFICATION_TOKEN_HEADER,
     PARSE_ERROR,
     TASK_NOT_CANCELABLE,
     TASK_NOT_FOUND,
@@ -36,6 +40,7 @@ from aiep_contracts.a2a import (
     JSONRPCResponse,
     Message,
     MessageSendParams,
+    PushNotificationConfig,
     Task,
     TaskIdParams,
     TaskState,
@@ -99,14 +104,49 @@ def _agent_message(task: Task, parts: list[Any]) -> Message:
     )
 
 
-def create_a2a_app(agent: BaseAgent, *, public_url: str, token: str, max_concurrency: int = 4) -> FastAPI:
+def create_a2a_app(
+    agent: BaseAgent,
+    *,
+    public_url: str,
+    token: str,
+    max_concurrency: int = 4,
+    notify_transport: httpx.AsyncBaseTransport | None = None,
+    notify_backoff: float = 1.0,
+    cleanup: Callable[[], Awaitable[None]] | None = None,
+) -> FastAPI:
     if not token:
         raise ValueError("AGENT_A2A_TOKEN is not set; refusing to serve A2A without authentication")
-    app = FastAPI(title=f"{agent.name} (A2A)", version=agent.version, docs_url=None, redoc_url=None)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        await notifier.aclose()
+        if cleanup is not None:
+            await cleanup()
+
+    app = FastAPI(
+        title=f"{agent.name} (A2A)", version=agent.version, docs_url=None, redoc_url=None, lifespan=lifespan
+    )
     store = TaskStore()
     slots = asyncio.Semaphore(max_concurrency)
     card = agent.card(public_url)
     app.state.store = store
+    notifier = httpx.AsyncClient(timeout=15.0, transport=notify_transport)
+
+    async def notify(task: Task, cfg: PushNotificationConfig) -> None:
+        """POST the terminal task to the orchestrator. Best effort with retries: the orchestrator also polls
+        `tasks/get` (reconciler), so a lost notification only delays completion."""
+        headers = {NOTIFICATION_TOKEN_HEADER: cfg.token} if cfg.token else {}
+        for attempt in range(1, 4):
+            try:
+                resp = await notifier.post(cfg.url, json=task.wire(), headers=headers)
+                if resp.status_code < 500:
+                    if not resp.is_success:
+                        log.warning("push_rejected", status=resp.status_code, task_id=task.id)
+                    return
+            except httpx.HTTPError as exc:
+                log.warning("push_failed", attempt=attempt, error=type(exc).__name__, task_id=task.id)
+            await asyncio.sleep(notify_backoff * 2 ** (attempt - 1))
 
     @app.get(CARD_PATH)
     async def agent_card() -> dict[str, Any]:
@@ -116,7 +156,14 @@ def create_a2a_app(agent: BaseAgent, *, public_url: str, token: str, max_concurr
     async def health() -> dict[str, Any]:
         return {"status": "ok", "agent": agent.name, "running": len(store._running)}
 
-    async def run(task_id: str, req: SkillRequest) -> None:
+    async def run(task_id: str, req: SkillRequest, push: PushNotificationConfig | None) -> None:
+        try:
+            await execute(task_id, req)
+        finally:
+            if push is not None and store._tasks[task_id].status.state.terminal:
+                await notify(store._tasks[task_id], push)
+
+    async def execute(task_id: str, req: SkillRequest) -> None:
         async with slots:
             store.set_state(task_id, TaskState.WORKING)
             task = store._tasks[task_id]
@@ -169,7 +216,8 @@ def create_a2a_app(agent: BaseAgent, *, public_url: str, token: str, max_concurr
         blocking = (
             p.configuration.blocking if p.configuration and p.configuration.blocking is not None else True
         )
-        job = asyncio.create_task(run(task.id, req))
+        push = p.configuration.push_notification_config if p.configuration else None
+        job = asyncio.create_task(run(task.id, req, push))
         store._running[task.id] = job
         job.add_done_callback(lambda _: store._running.pop(task.id, None))
         if blocking:

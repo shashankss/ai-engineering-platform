@@ -10,8 +10,14 @@ const STAGES: { node: string; label: string }[] = [
   { node: "srs_approval", label: "SRS approval" },
   { node: "op_project", label: "OpenProject" },
   { node: "plan", label: "Plan" },
-  { node: "done", label: "Planned" },
+  { node: "arch", label: "Architecture" },
+  { node: "schema", label: "Data model" },
+  { node: "api", label: "API" },
+  { node: "validate", label: "Supervisor review" },
+  { node: "arch_approval", label: "Architecture approval" },
+  { node: "done", label: "Ready for development" },
 ];
+const stageOf = (node: string | null) => (node ?? "").replace(/_wait$/, "");
 
 /** Lifecycle workflow status: stage progress, what it waits for, errors and retry. */
 export function WorkflowPanel({ projectId }: { projectId: string }) {
@@ -38,7 +44,7 @@ export function WorkflowPanel({ projectId }: { projectId: string }) {
       </section>
     );
   }
-  const current = run.status === "completed" ? STAGES.length - 1 : STAGES.findIndex((s) => s.node === run.current_node);
+  const current = run.status === "completed" ? STAGES.length - 1 : STAGES.findIndex((s) => s.node === stageOf(run.current_node));
   return (
     <section className="card" aria-label="Lifecycle workflow">
       <div className="page-head">
@@ -56,6 +62,9 @@ export function WorkflowPanel({ projectId }: { projectId: string }) {
       </ol>
       {run.status === "interrupted" && run.pending_interrupt?.approval_id && (
         <p>Waiting for a human decision: <Link to={`/approvals?id=${run.pending_interrupt.approval_id}`}>review the {run.pending_interrupt.type?.toUpperCase()} approval</Link></p>
+      )}
+      {run.status === "interrupted" && run.pending_interrupt?.kind === "a2a" && (
+        <p>Waiting for an agent: <code>{run.pending_interrupt.skill}</code> (resumes when the agent reports back)</p>
       )}
       {run.status === "failed" && run.error && <p className="error">{run.error}</p>}
       {retry.error && <p className="error">{(retry.error as Error).message}</p>}

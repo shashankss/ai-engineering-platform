@@ -87,7 +87,7 @@ class TestSkills:
     async def test_card_lists_skills(self) -> None:
         card = supervisor(FakeGateway({})).card("http://supervisor-agent:8080")
         assert card.url == "http://supervisor-agent:8080/a2a"
-        assert card.skill_ids() == [SKILL_ANALYZE, SKILL_SRS, SKILL_PLAN]
+        assert card.skill_ids() == [SKILL_ANALYZE, SKILL_SRS, SKILL_PLAN, "architecture.validate"]
         assert card.wire()["protocolVersion"] == "0.3.0"
 
     async def test_unknown_skill_and_invalid_input(self) -> None:

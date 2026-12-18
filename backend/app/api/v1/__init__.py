@@ -7,6 +7,7 @@ from app.api.v1 import (
     auth,
     events,
     health,
+    internal,
     projects,
     tasks,
     webhooks,
@@ -25,5 +26,6 @@ for _r in (
     artifacts.router,
     events.router,
     webhooks.router,
+    internal.router,
 ):
     api_router.include_router(_r)

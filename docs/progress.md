@@ -220,3 +220,52 @@ Install Docker Desktop (WSL2 backend), confirm the open decisions, then start Ph
    - `cd agents && OPENROUTER_TEST_API_KEY=<key> .venv/Scripts/python -m pytest -m integration -s`
    - `python deploy/e2e/phase3_lifecycle.py .env`
 2. Phase 4: Engineering Agent + async A2A (non-blocking send, push callbacks, reconciler), architecture stages 5–7.
+
+---
+
+## 2026-12-18 — Phase 4: A2A + Engineering Agent
+
+**Branch:** `phase-4/engineering` (stacked on `phase-3/supervisor`). **Status:** ✅ Steps 1–4 complete. The exit criterion was verified live on the Docker stack with both agents running their real code and a **scripted LLM**. **Pending: a run on real free models** (needs the owner's OpenRouter key).
+
+### Delivered
+- **Async A2A**:
+  - Agents: `message/send` accepts `pushNotificationConfig`; the terminal Task is POSTed to the orchestrator with `X-A2A-Notification-Token` (3 retries).
+  - Platform:
+    - `delegation` service: submit is idempotent per run/step/revision; complete is idempotent and re-queues the waiting run; collect.
+    - Callback endpoint authenticated by a per-task token (only the hash is stored), internal network only.
+    - `a2a_reconcile_job` polls `tasks/get` for quiet tasks; lost tasks become retryable.
+    - Early-callback race handled in the runner.
+    - Per-agent circuit breaker.
+  - Contract tests against the official `a2a-sdk` v0.3 models (Agent Card, SendMessageRequest, Task, GetTaskRequest).
+- **Engineering Agent** (`agents/aiep_agents/engineering`): skills `architecture.design` (components, ADRs, security, deployment, requirement mapping, Mermaid diagram), `schema.design`, `api.design`. Versioned prompts with golden tests. Free model `nvidia/nemotron-3-ultra-550b-a55b:free` with fallbacks. `engineering-agent` service (core + tools networks). Shared `common/service.py` for agent services.
+- **Supervisor**: new skill `architecture.validate` (verdict, findings with severity, requirement coverage).
+- **Graph v2 (stages 5–7)**:
+  - arch → schema → api → Supervisor review: `revise` loops up to 2 times, then the human sees it anyway.
+  - Architecture approval: request changes up to 3 times; reject blocks the project; approve moves the project to `development`.
+  - Each delegation is a submit/wait node pair; a `halt` node fails the run and retries from the failed step.
+- Migration `0004`: `a2a_tasks.result`, `idempotency_key` (partial unique), artifact kind `review`.
+- **UI**:
+  - Architecture viewer (components, ADRs, requirement mapping, security/deployment, Mermaid source, data model, API table, Supervisor review with findings and coverage gaps) on the project page and in the Approval Center for `architecture` approvals.
+  - **Execution History** page (filters, totals, per-execution LLM calls, A2A trail and produced artifacts).
+  - Workflow tracker shows stages 5–7 and "waiting for an agent".
+  - Circuit state on agent cards.
+
+### Test results (home machine)
+| Check | Result |
+|---|---|
+| Backend `pytest` | **157 passed, 4 skipped** (+15 in `test_architecture.py`: callbacks end to end, callback auth/idempotency, worker restart while the agent works, idempotent submit, Supervisor revise loop, auto-revision limit, request changes/reject, halt + human retry, in-graph retry, reconciler with lost callback, reconciler with lost task, early-callback race, circuit breaker; Phase 3 workflow tests now run the full graph) |
+| Agents `pytest` | **63 passed, 2 skipped**: engineering skills, `architecture.validate`, golden prompts (4 new), push notifications + retries, **a2a-sdk v0.3 contract tests**, service without a key |
+| Frontend vitest | **9 passed** (+2: architecture approval with review findings, Execution History totals and artifacts). eslint, tsc, build pass |
+| ruff / format / mypy --strict | pass (backend, agents, contracts) |
+| PostgreSQL integration (Linux container + postgres:16): migrations 0001-0004, trigger, CHECKs, workflow surviving a worker restart through stages 1-7 | ✅ **3 passed** |
+| Live stack: migration 0004 on PG; registry discovered `supervisor-agent` + `engineering-agent`; smoke OK | ✅ |
+| Live: `/api/v1/internal/*` blocked at Traefik (418 from `noop@internal`), reachable on the core network | ✅ (after restarting Traefik, see decisions) |
+| Live: `deploy/e2e/phase4_architecture.py` with `stub_agents.py` (real agent code, scripted LLM, 12 s per skill): SRS approval → `architecture.design` over async A2A → **worker restarted while the agent worked** → push callbacks resume schema, API and Supervisor review → architecture approval → project `development`; 4 executions `succeeded` with completed A2A tasks and linked artifacts | ✅ |
+| Real free-model run (`agents` integration tests, `phase3_lifecycle.py`, `phase4_architecture.py` against the real agents) | **NOT RUN**: needs `OPENROUTER_API_KEY` |
+
+### Phase 4 exit criterion
+"Architecture docs are produced by the Engineering Agent, validated by the Supervisor and approved in the UI, and the workflow survives a worker restart mid-task": **met with scripted LLMs** (live) and on real PostgreSQL (integration test). Note: the brief's "Claude" Engineering Agent runs on the best free model by the owner's choice; switch with `ENGINEERING_MODEL` + `LLM_ALLOW_PAID=true`.
+
+### Next
+1. Owner: add the free OpenRouter key and run the real-model checks listed above.
+2. Phase 5 (GitHub + MCP + sandboxes) needs the **GitHub auth decision** (GitHub App vs fine-grained PAT, and a test repo). See decisions.md → Pending.

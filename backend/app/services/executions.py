@@ -176,7 +176,7 @@ async def run_skill(
         ) from exc
 
     # 3. Record the outcome and costs.
-    result, failure = _parse(task, skill)
+    result, failure = parse_task(task, skill)
     usage = result.usage if result else failure.usage if failure else []
     if result is not None and task.status.state == TaskState.COMPLETED:
         await _finish(sessionmaker, execution_id, a2a_id, task, usage, None, None)
@@ -190,7 +190,7 @@ async def run_skill(
     raise SkillFailed(f.error_class, f.message, retryable=f.retryable, execution_id=execution_id)
 
 
-def _parse(task: Task, skill: str) -> tuple[SkillResult | None, SkillFailure | None]:
+def parse_task(task: Task, skill: str) -> tuple[SkillResult | None, SkillFailure | None]:
     for art in task.artifacts or []:
         data = art.data()
         if data and SKILL_RESULT_KEY in data:
@@ -224,58 +224,71 @@ async def _finish(
     error_message: str | None,
 ) -> None:
     async with sessionmaker() as s, s.begin():
-        ex = await s.get(AgentExecution, execution_id, with_for_update=True)
-        a2a = await s.get(A2ATask, a2a_id)
-        assert ex is not None
-        assert a2a is not None
-        now = utcnow()
-        if task is not None:
-            a2a.remote_task_id = task.id
-            a2a.context_id = task.context_id
-            a2a.state = _STATE.get(task.status.state, A2ATaskState.FAILED)
-            inbound_id = task.status.message.message_id if task.status.message else f"result:{task.id}"
-            s.add(
-                A2AMessage(
-                    a2a_task_id=a2a.id,
-                    message_id=f"in:{inbound_id}",
-                    direction=MessageDirection.INBOUND,
-                    role="agent",
-                    parts_summary={
-                        "state": task.status.state.value,
-                        "artifacts": len(task.artifacts or []),
-                        "llm_calls": len(usage),
-                    },
-                )
+        await finish_in(s, execution_id, a2a_id, task, usage, error_class, error_message)
+
+
+async def finish_in(
+    s: AsyncSession,
+    execution_id: uuid.UUID,
+    a2a_id: uuid.UUID,
+    task: Task | None,
+    usage: list[LLMUsage],
+    error_class: str | None,
+    error_message: str | None,
+) -> None:
+    """Record the outcome of one A2A task in the caller's transaction (execution, A2A trail, costs)."""
+    ex = await s.get(AgentExecution, execution_id, with_for_update=True)
+    a2a = await s.get(A2ATask, a2a_id)
+    assert ex is not None
+    assert a2a is not None
+    now = utcnow()
+    if task is not None:
+        a2a.remote_task_id = task.id
+        a2a.context_id = task.context_id
+        a2a.state = _STATE.get(task.status.state, A2ATaskState.FAILED)
+        inbound_id = task.status.message.message_id if task.status.message else f"result:{task.id}"
+        s.add(
+            A2AMessage(
+                a2a_task_id=a2a.id,
+                message_id=f"in:{inbound_id}",
+                direction=MessageDirection.INBOUND,
+                role="agent",
+                parts_summary={
+                    "state": task.status.state.value,
+                    "artifacts": len(task.artifacts or []),
+                    "llm_calls": len(usage),
+                },
             )
-        else:
-            a2a.state = A2ATaskState.FAILED
-        a2a.last_event_at = now
-        await record_llm_calls(s, ex, usage)
-        ok = error_class is None
-        ex.status = ExecutionStatus.SUCCEEDED if ok else ExecutionStatus.FAILED
-        ex.finished_at = now
-        ex.error_class = error_class
-        ex.error_message = (error_message or "")[:4000] or None
-        record_event(
-            s,
-            event_type="a2a.task.state_changed",
-            actor=SYSTEM,
-            entity_type="a2a_task",
-            entity_id=a2a.id,
-            project_id=ex.project_id,
-            data={"state": a2a.state.value},
         )
-        record_event(
-            s,
-            event_type="agent.execution.succeeded" if ok else "agent.execution.failed",
-            actor=SYSTEM,
-            entity_type="agent_execution",
-            entity_id=ex.id,
-            project_id=ex.project_id,
-            data={
-                "skill": ex.skill,
-                "attempt": ex.attempt,
-                "llm_calls": len(usage),
-                **({} if ok else {"error_class": error_class, "error": (error_message or "")[:300]}),
-            },
-        )
+    else:
+        a2a.state = A2ATaskState.FAILED
+    a2a.last_event_at = now
+    await record_llm_calls(s, ex, usage)
+    ok = error_class is None
+    ex.status = ExecutionStatus.SUCCEEDED if ok else ExecutionStatus.FAILED
+    ex.finished_at = now
+    ex.error_class = error_class
+    ex.error_message = (error_message or "")[:4000] or None
+    record_event(
+        s,
+        event_type="a2a.task.state_changed",
+        actor=SYSTEM,
+        entity_type="a2a_task",
+        entity_id=a2a.id,
+        project_id=ex.project_id,
+        data={"state": a2a.state.value},
+    )
+    record_event(
+        s,
+        event_type="agent.execution.succeeded" if ok else "agent.execution.failed",
+        actor=SYSTEM,
+        entity_type="agent_execution",
+        entity_id=ex.id,
+        project_id=ex.project_id,
+        data={
+            "skill": ex.skill,
+            "attempt": ex.attempt,
+            "llm_calls": len(usage),
+            **({} if ok else {"error_class": error_class, "error": (error_message or "")[:300]}),
+        },
+    )

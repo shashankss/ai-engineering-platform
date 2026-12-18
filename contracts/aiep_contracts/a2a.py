@@ -3,8 +3,8 @@
 Field names follow the spec (camelCase on the wire). Python code uses snake_case attributes; always dump with
 `by_alias=True` (see `wire()`).
 
-Implemented: Agent Card discovery, `message/send` (blocking and non-blocking), `tasks/get`, `tasks/cancel`.
-Streaming (`message/stream`) and push notifications come with the Engineering Agent in Phase 4.
+Implemented: Agent Card discovery, `message/send` (blocking and non-blocking, with an optional push
+notification config), `tasks/get`, `tasks/cancel`. Streaming (`message/stream`) is not used yet.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from pydantic.alias_generators import to_camel
 
 PROTOCOL_VERSION = "0.3.0"
 CARD_PATH = "/.well-known/agent-card.json"
+NOTIFICATION_TOKEN_HEADER = "X-A2A-Notification-Token"  # noqa: S105 (header name)
 
 
 class _Wire(BaseModel):
@@ -173,10 +174,20 @@ class Task(_Wire):
 # --------------------------------------------------------------------------- JSON-RPC
 
 
+class PushNotificationConfig(_Wire):
+    """Where the agent POSTs the Task when it reaches a terminal state. The agent sends `token` back in the
+    `X-A2A-Notification-Token` header so the receiver can authenticate the callback."""
+
+    url: str
+    id: str | None = None
+    token: str | None = None
+
+
 class MessageSendConfiguration(_Wire):
     blocking: bool | None = None
     accepted_output_modes: list[str] | None = None
     history_length: int | None = None
+    push_notification_config: PushNotificationConfig | None = None
 
 
 class MessageSendParams(_Wire):
