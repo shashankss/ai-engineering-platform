@@ -61,3 +61,9 @@ tests/e2e/          Cross-service tests
 2. Integration tests run where credentials exist. Results noted.
 3. Docs updated (architecture if design changed, `docs/progress.md` always).
 4. Next recommended action stated.
+
+## Common commands
+- Backend: `cd backend && .venv/Scripts/python -m pytest -q -rs`, `ruff check . && ruff format --check .`, `mypy app`
+- New migration: edit models, then `alembic revision --autogenerate -m "..."`, review it, and run `alembic check`
+- Frontend: `cd frontend && npm test && npm run lint && npm run typecheck`
+- Stack: `make up`, `make smoke`, `make down`

@@ -1,6 +1,12 @@
 # API and Event Contracts
 
-Status: **Proposed (Phase 0)**. The OpenAPI spec will be generated from FastAPI and committed to `docs/api/openapi.json` in Phase 1.
+Status: **Partially implemented (Phase 1)**: health, auth, projects (create/list/get/timeline), analytics overview and the SSE stream. The live OpenAPI spec is served at `/api/v1/openapi.json`.
+
+Phase 1 notes:
+- `POST /auth/login` returns `{access_token, token_type, expires_in}`, and `GET /auth/me` returns the current user.
+- Money fields (`budget_usd`, `spent_usd`) are serialised as 2-decimal strings.
+- The SSE stream also takes `?since=<stream id>` (as well as `Last-Event-ID`) so clients can resume.
+- Browsers can't send `Authorization` with `EventSource`, so the UI reads the stream with `fetch`.
 
 ## 1. Conventions
 - Base path `/api/v1`. JSON bodies use `snake_case`. Timestamps are ISO-8601 UTC.

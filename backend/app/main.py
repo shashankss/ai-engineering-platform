@@ -1,0 +1,89 @@
+"""FastAPI application factory."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+
+import structlog
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from redis.asyncio import Redis
+
+from app.api.v1 import api_router
+from app.core.config import Settings, get_settings
+from app.core.errors import install_error_handlers
+from app.core.logging import configure_logging, get_logger
+from app.events.bus import EventBus, RedisStreamBus
+from app.persistence.db import Database
+from app.services.users import ensure_bootstrap_admin
+
+log = get_logger(__name__)
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    db: Database | None = None,
+    redis: Redis | None = None,
+    bus: EventBus | None = None,
+) -> FastAPI:
+    settings = settings or get_settings()
+    settings.validate_for_runtime()
+    configure_logging(
+        settings.log_level, settings.secret_values(), json=settings.environment != "development"
+    )
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        app.state.settings = settings
+        app.state.db = db or Database(settings.database_url)
+        app.state.redis = redis or Redis.from_url(settings.redis_url)
+        app.state.bus = bus or RedisStreamBus(
+            app.state.redis, settings.events_stream, settings.events_stream_maxlen
+        )
+        app.state.sse_block_ms = 15000
+        try:
+            async with app.state.db.sessionmaker() as session:
+                await ensure_bootstrap_admin(session, settings)
+        except Exception:
+            log.exception("bootstrap_admin_failed")  # e.g. migrations not applied yet; readiness reports it
+        log.info("api_started", environment=settings.environment)
+        yield
+        await app.state.redis.aclose()
+        await app.state.db.dispose()
+
+    app = FastAPI(
+        title="AI Engineering Platform API",
+        version="0.1.0",
+        lifespan=lifespan,
+        openapi_url="/api/v1/openapi.json",
+        docs_url="/api/v1/docs",
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "If-Match", "Last-Event-ID"],
+    )
+
+    @app.middleware("http")
+    async def request_context(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        incoming = request.headers.get("X-Request-ID", "")
+        trace_id = incoming if incoming and len(incoming) <= 64 and incoming.isascii() else uuid.uuid4().hex
+        structlog.contextvars.clear_contextvars()
+        structlog.contextvars.bind_contextvars(
+            trace_id=trace_id, path=request.url.path, method=request.method
+        )
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = trace_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+    install_error_handlers(app)
+    app.include_router(api_router)
+    return app

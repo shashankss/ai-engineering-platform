@@ -1,6 +1,6 @@
 # Data Model — Initial ERD
 
-Status: **Proposed (Phase 0)**. Implemented with SQLAlchemy 2.x + Alembic in Phase 1.
+Status: **Implemented (Phase 1)**: `backend/app/persistence/models.py`, migration `backend/alembic/versions/20261218_0001_initial_schema.py`.
 
 ## Conventions
 - PKs are `uuid` (v7, time-ordered). Timestamps are `timestamptz` (`created_at`, `updated_at`).
@@ -273,16 +273,20 @@ LangGraph checkpoint tables (`checkpoints`, `checkpoint_blobs`, `checkpoint_writ
 | projects | `(status)`, `(owner_id)` | Portfolio filters |
 | tasks | `(project_id, status)`, `(parent_id)`, unique partial `(openproject_id) WHERE openproject_id IS NOT NULL` | Workspace, sync |
 | task_dependencies | `(depends_on_task_id)` | "What does finishing X unblock" |
-| agent_executions | `(project_id, started_at DESC)`, `(agent_id, status)`, `(task_id)`, partial `(status) WHERE status IN ('queued','running','waiting')` | Control center, history |
+| agent_executions | `(project_id, started_at)`, `(agent_id, status)`, `(task_id)`, partial `(status) WHERE status IN ('queued','running','waiting')` | Control center, history |
 | llm_calls | `(execution_id)`, `(model, created_at)` | Cost analytics |
 | tool_invocations | `(execution_id)` | History drill-down |
 | a2a_tasks | unique `(remote_task_id)`, `(state, last_event_at)` | Callbacks, reconciler |
-| artifacts | `(project_id, kind, version DESC)` | Latest artifact by kind |
+| artifacts | `(project_id, kind, version)` | Latest artifact by kind |
 | pull_requests | unique `(repository_id, number)`, `(head_sha)` | Webhook routing |
-| test_runs | `(task_id, created_at DESC)`, `(head_sha)` | QA gate |
+| test_runs | `(task_id, created_at)`, `(head_sha)` | QA gate |
 | approvals | partial `(project_id) WHERE status='pending'`, `(type, status)` | Approval center |
-| audit_events | `(project_id, occurred_at DESC)`, `(entity_type, entity_id)`, partial `(id) WHERE NOT published` | Timeline, outbox relay |
+| audit_events | `(project_id, occurred_at)`, `(entity_type, entity_id)`, partial `(id) WHERE NOT published` | Timeline, outbox relay |
 | webhook_events | unique `(source, delivery_id)`, `(status, received_at)` | Idempotency, retries |
+| idempotency_keys | PK `(key, principal)` | `Idempotency-Key` replay for mutating API calls |
+
+Indexes are plain ascending B-tree indexes. PostgreSQL scans them backwards for `ORDER BY ... DESC`, so separate DESC indexes are not needed, and plain indexes keep `alembic check` reliable.
+The generated DDL is in `schema-postgres.sql`. Regenerate it with `alembic upgrade head --sql`.
 
 ## Retention
 - `audit_events`: kept indefinitely (monthly partitions from Phase 7).
