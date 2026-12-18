@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -20,8 +22,19 @@ DENIED_COMMANDS = (
 )
 
 
+def secrets_dir() -> str | None:
+    """Docker secrets (one file per setting, named like the field: /run/secrets/jwt_secret). Environment
+    variables still win, so production keeps secret values out of .env and mounts them as secrets."""
+    path = os.environ.get("SECRETS_DIR", "/run/secrets")
+    return path if os.path.isdir(path) else None
+
+
 class GatewaySettings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore",
+        env_ignore_empty=True,  # an empty variable falls back to the secret file (prod overlay blanks them)
+        secrets_dir=secrets_dir(),
+    )
 
     log_level: str = "INFO"
     host: str = "0.0.0.0"  # noqa: S104 (container service)

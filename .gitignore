@@ -1,6 +1,6 @@
 .env
 *.pem
-secrets/
+/secrets/
 __pycache__/
 *.py[cod]
 .venv/

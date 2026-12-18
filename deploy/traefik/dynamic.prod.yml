@@ -1,0 +1,41 @@
+# Production routing (docker-compose.prod.yml): everything on HTTPS (web redirects to websecure).
+# Certificates come from Let's Encrypt (ACME_EMAIL, PUBLIC_HOST); without them Traefik serves its default
+# self-signed certificate, which is fine for a local TLS test (curl -k).
+http:
+  routers:
+    api:
+      rule: "PathPrefix(`/api`) && !PathPrefix(`/api/v1/internal`) && !Path(`/api/v1/metrics`)"
+      service: api
+      entryPoints: [websecure]
+      middlewares: [secure-headers]
+      tls: { certResolver: le }
+    internal-blocked:
+      rule: "PathPrefix(`/api/v1/internal`) || Path(`/api/v1/metrics`)"
+      service: noop@internal
+      entryPoints: [websecure]
+      priority: 1000
+      tls: {}
+    ui:
+      rule: "PathPrefix(`/`)"
+      service: ui
+      entryPoints: [websecure]
+      middlewares: [secure-headers]
+      priority: 1
+      tls: { certResolver: le }
+  services:
+    api:
+      loadBalancer:
+        servers: [{ url: "http://api:8000" }]
+        healthCheck: { path: /api/v1/health/live, interval: 15s }
+    ui:
+      loadBalancer:
+        servers: [{ url: "http://frontend:8080" }]
+  middlewares:
+    secure-headers:
+      headers:
+        contentTypeNosniff: true
+        frameDeny: true
+        referrerPolicy: strict-origin-when-cross-origin
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        browserXssFilter: false

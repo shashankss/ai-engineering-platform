@@ -76,9 +76,34 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  audit:
+    # Known vulnerabilities in the dependencies of every service (PyPI advisories via OSV; npm audit).
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [backend, agents, mcp, sandbox]
+    defaults: { run: { working-directory: "${{ matrix.package }}" } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install pip-audit -e ../contracts -e .   # local packages editable: skipped (not on PyPI)
+      - run: pip-audit -s osv --skip-editable --strict
+
+  audit-frontend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: frontend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm audit --omit=dev --audit-level=high
+
   compose:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: cp .env.example .env
       - run: docker compose -f deploy/docker-compose.yml --env-file .env config --quiet
+      - run: docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.prod.yml --env-file .env config --quiet

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from typing import Literal
 
@@ -11,8 +12,21 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 _INSECURE_PLACEHOLDERS = {"change-me", "", "changeme"}
 
 
+def secrets_dir() -> str | None:
+    """Docker secrets (one file per setting, named like the field: /run/secrets/jwt_secret). Environment
+    variables still win, so production keeps secret values out of .env and mounts them as secrets."""
+    path = os.environ.get("SECRETS_DIR", "/run/secrets")
+    return path if os.path.isdir(path) else None
+
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        env_ignore_empty=True,  # an empty variable falls back to the secret file (prod overlay blanks them)
+        secrets_dir=secrets_dir(),
+    )
 
     environment: Literal["development", "test", "staging", "production"] = "development"
     log_level: str = "INFO"
@@ -27,6 +41,9 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_issuer: str = "aiep"
     access_token_ttl_minutes: int = 60
+    login_max_failures: int = 10  # per email and per client IP within the window (0 = off)
+    login_lockout_seconds: int = 900
+    hsts_enabled: bool = False  # send Strict-Transport-Security (only behind TLS)
 
     bootstrap_admin_email: str | None = None
     bootstrap_admin_password: SecretStr | None = None
