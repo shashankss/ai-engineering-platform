@@ -29,6 +29,7 @@ from aiep_agents.common.llm.port import (
     PaidModelRefused,
     StructuredOutputError,
     T,
+    ToolCall,
 )
 
 log = structlog.get_logger(__name__)
@@ -98,7 +99,7 @@ class OpenRouterGateway:
                 raise PaidModelRefused(f"paid models refused (LLM_ALLOW_PAID=false): {', '.join(paid)}")
         payload: dict[str, Any] = {
             "model": chain[0],
-            "messages": [{"role": m.role, "content": m.content} for m in request.messages],
+            "messages": [_wire(m) for m in request.messages],
             "temperature": request.temperature,
             "usage": {"include": True},
         }
@@ -106,6 +107,15 @@ class OpenRouterGateway:
             payload["models"] = chain
         if request.max_tokens:
             payload["max_tokens"] = request.max_tokens
+        if request.tools:
+            payload["tools"] = [
+                {
+                    "type": "function",
+                    "function": {"name": t.name, "description": t.description, "parameters": t.parameters},
+                }
+                for t in request.tools
+            ]
+            payload["tool_choice"] = "auto"
         if request.json_schema is not None:
             payload["response_format"] = {
                 "type": "json_schema",
@@ -220,9 +230,19 @@ class OpenRouterGateway:
         if not choices:
             raise LLMError("OpenRouter returned no choices", status=502, retryable=True)
         choice = choices[0]
-        content = (choice.get("message") or {}).get("content") or ""
-        if not content.strip():
-            reason = choice.get("finish_reason") or choice.get("native_finish_reason")
+        reply = choice.get("message") or {}
+        content = reply.get("content") or ""
+        reason = choice.get("finish_reason") or choice.get("native_finish_reason")
+        calls = tuple(
+            ToolCall(
+                id=str(tc.get("id") or f"call_{i}"),
+                name=str((tc.get("function") or {}).get("name") or ""),
+                arguments=str((tc.get("function") or {}).get("arguments") or "{}"),
+            )
+            for i, tc in enumerate(reply.get("tool_calls") or [])
+            if isinstance(tc, dict)
+        )
+        if not content.strip() and not calls:
             raise LLMError(f"empty completion (finish_reason={reason})", status=502, retryable=True)
         usage = body.get("usage") or {}
         return ChatResult(
@@ -235,7 +255,21 @@ class OpenRouterGateway:
             cost_usd=Decimal(str(usage.get("cost") or 0)),
             latency_ms=int((time.monotonic() - started) * 1000),
             attempts=attempt,
+            tool_calls=calls,
+            finish_reason=str(reason) if reason else None,
         )
+
+
+def _wire(m: Message) -> dict[str, Any]:
+    out: dict[str, Any] = {"role": m.role, "content": m.content}
+    if m.tool_calls:
+        out["tool_calls"] = [
+            {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.arguments}}
+            for c in m.tool_calls
+        ]
+    if m.tool_call_id is not None:
+        out["tool_call_id"] = m.tool_call_id
+    return out
 
 
 def _parse(content: str, schema: type[T]) -> T:
