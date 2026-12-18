@@ -46,7 +46,7 @@ PROMPT_VERSIONS = {
     SKILL_DELIVERABLE: "v1",
 }
 MAX_TOKENS = {
-    SKILL_ANALYZE: 2_000,
+    SKILL_ANALYZE: 4_000,
     SKILL_SRS: 12_000,  # reasoning models spend part of the budget thinking
     SKILL_PLAN: 16_000,
     SKILL_ARCH_VALIDATE: 4_000,
