@@ -195,6 +195,13 @@ async def test_repository_link_is_validated(dev: Dev, viewer_headers: dict[str, 
         400,
         422,
     )
+    # a fine-grained token whose account can push, but which was not given repository access
+    dev.github.missing = ["contents=read", "pull_requests=read"]
+    weak = await e.client.put(put, headers=e.admin, json={"full_name": REPO})
+    assert weak.status_code == 400
+    assert "missing repository permissions" in weak.text
+    assert "contents=read, pull_requests=read" in weak.text
+    dev.github.missing = []
     ok = await e.client.put(put, headers=e.admin, json={"full_name": REPO, "default_branch": "develop"})
     assert ok.json()["default_branch"] == "develop"
     assert (await e.client.get(put, headers=viewer_headers)).json()["full_name"] == REPO

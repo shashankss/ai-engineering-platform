@@ -52,6 +52,17 @@ async def link_repository(
         raise AppError(f"GitHub error: {exc}") from exc
     if not info.can_push:
         raise AppError(f"The GitHub token cannot push to {info.full_name} (needs Contents: write)")
+    # `permissions.push` reflects the account's role; a fine-grained token can still lack repository access.
+    missing = [
+        p
+        for p in await github.missing_permissions(info.full_name, default_branch or info.default_branch)
+        if not p.startswith("checks")  # without Checks: read, CI is read from the Actions API instead
+    ]
+    if missing:
+        raise AppError(
+            f"The GitHub token is missing repository permissions on {info.full_name}: {', '.join(missing)}. "
+            "Edit the fine-grained token: Contents, Pull requests: read and write; Checks, Actions: read."
+        )
     repo = await get_repository(session, project_id)
     if repo is None:
         repo = GitHubRepository(project_id=project_id, github_repo_id=info.id, full_name=info.full_name)

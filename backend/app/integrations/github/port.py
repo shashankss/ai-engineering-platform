@@ -85,6 +85,14 @@ class SourceControl(Protocol):
 
     async def ci_status(self, full_name: str, sha: str) -> CIResult: ...
 
+    async def missing_permissions(self, full_name: str, branch: str) -> list[str]:
+        """Repository permissions the token lacks for the agents' work (e.g. "contents=read").
+
+        Fine-grained tokens have no introspection endpoint, and the repo's `permissions` field shows the
+        *account's* role, so this probes the read endpoints the platform and the gateway use. Missing write
+        access only shows on the first push."""
+        ...
+
     async def pull_files(self, full_name: str, number: int) -> list[dict[str, Any]]:
         """Changed files with their unified diff (`patch`), as GitHub reports them."""
         ...

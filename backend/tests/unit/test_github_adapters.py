@@ -83,6 +83,58 @@ async def test_repo_pull_and_ci() -> None:
     await c.aclose()
 
 
+async def test_missing_permissions_probe() -> None:
+    def handler(req: httpx.Request) -> httpx.Response:
+        if "/branches/" in req.url.path or req.url.path.endswith("/pulls"):
+            perm = "contents=read" if "/branches/" in req.url.path else "pull_requests=read"
+            return httpx.Response(
+                403,
+                json={"message": "Resource not accessible by personal access token"},
+                headers={"x-accepted-github-permissions": perm},
+            )
+        return httpx.Response(200, json={"check_runs": []})
+
+    assert await gh(handler).missing_permissions("o/r", "main") == ["contents=read", "pull_requests=read"]
+    assert await gh(lambda r: httpx.Response(200, json={})).missing_permissions("o/r", "main") == []
+
+
+async def test_ci_falls_back_to_actions_without_checks_read() -> None:
+    def handler(req: httpx.Request) -> httpx.Response:
+        path = req.url.path
+        if path.endswith("/check-runs"):
+            return httpx.Response(403, json={"message": "Resource not accessible by personal access token"})
+        if path.endswith("/actions/runs"):
+            assert req.url.params["head_sha"] == "s" * 40
+            return httpx.Response(
+                200,
+                json={
+                    "workflow_runs": [{"id": 5, "name": "ci", "status": "completed", "conclusion": "failure"}]
+                },
+            )
+        if path.endswith("/runs/5/jobs"):
+            return httpx.Response(
+                200,
+                json={
+                    "jobs": [
+                        {
+                            "name": "test",
+                            "conclusion": "failure",
+                            "steps": [{"name": "Run pytest -q", "conclusion": "failure"}],
+                        }
+                    ]
+                },
+            )
+        if path.endswith("/status"):
+            return httpx.Response(200, json={"statuses": []})
+        return httpx.Response(404, json={"message": "nope"})
+
+    c = gh(handler)
+    ci = await c.ci_status("o/r", "s" * 40)
+    assert (ci.status, ci.total, ci.failed) == ("failure", 1, 1)
+    details = await c.failure_details("o/r", "s" * 40)
+    assert "job 'test' failed at: Run pytest -q" in details
+
+
 async def test_retries_server_errors_and_rate_limits(monkeypatch: pytest.MonkeyPatch) -> None:
     import app.integrations.github.client as mod
 

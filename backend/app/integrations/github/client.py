@@ -105,6 +105,21 @@ class GitHubClient:
             base_ref=str(r["base"]["ref"]),
         )
 
+    async def missing_permissions(self, full_name: str, branch: str) -> list[str]:
+        missing: list[str] = []
+        for path, needed in (
+            (f"/repos/{full_name}/branches/{branch}", "contents=read"),
+            (f"/repos/{full_name}/pulls?per_page=1", "pull_requests=read"),
+            (f"/repos/{full_name}/commits/{branch}/check-runs?per_page=1", "checks=read"),
+        ):
+            try:
+                resp = await self._http.get(path)
+            except httpx.TransportError as exc:
+                raise GitHubError(f"GitHub unreachable: {type(exc).__name__}", retryable=True) from exc
+            if resp.status_code in (403, 404):
+                missing.append(resp.headers.get("x-accepted-github-permissions") or needed)
+        return missing
+
     async def pull_files(self, full_name: str, number: int) -> list[dict[str, Any]]:
         files = await self._get(f"/repos/{full_name}/pulls/{number}/files", per_page=100)
         return [
@@ -118,11 +133,46 @@ class GitHubClient:
             for f in files
         ]
 
+    async def _check_runs(self, full_name: str, sha: str) -> list[dict[str, Any]] | None:
+        """Check runs for a commit, or None when the token lacks Checks: read."""
+        try:
+            runs = await self._get(f"/repos/{full_name}/commits/{sha}/check-runs", per_page=100)
+        except GitHubError as exc:
+            if exc.status == 403:
+                return None
+            raise
+        return list(runs.get("check_runs") or [])
+
+    async def _workflow_runs(self, full_name: str, sha: str) -> list[dict[str, Any]]:
+        """GitHub Actions runs for a commit as check-run-shaped dicts (fallback without Checks: read)."""
+        runs = await self._get(f"/repos/{full_name}/actions/runs", head_sha=sha, per_page=50)
+        return [
+            {
+                "name": r.get("name"),
+                "status": r.get("status"),
+                "conclusion": r.get("conclusion"),
+                "id": r.get("id"),
+            }
+            for r in runs.get("workflow_runs") or []
+        ]
+
     async def failure_details(self, full_name: str, sha: str, limit: int = 8000) -> str:
-        runs = (await self._get(f"/repos/{full_name}/commits/{sha}/check-runs", per_page=100)).get(
-            "check_runs"
-        ) or []
-        lines: list[str] = []
+        runs = await self._check_runs(full_name, sha)
+        if runs is None:  # no Checks: read -> list the failed Actions jobs and steps
+            lines: list[str] = []
+            for wr in await self._workflow_runs(full_name, sha):
+                if wr["conclusion"] not in FAILED:
+                    continue
+                lines.append(f"Workflow '{wr['name']}' {wr['conclusion']}")
+                jobs = await self._get(f"/repos/{full_name}/actions/runs/{wr['id']}/jobs")
+                for job in jobs.get("jobs") or []:
+                    failed = [s.get("name") for s in job.get("steps") or [] if s.get("conclusion") in FAILED]
+                    if job.get("conclusion") in FAILED:
+                        lines.append(
+                            f"  job '{job.get('name')}' failed at: {', '.join(map(str, failed)) or '?'}"
+                        )
+            return ("\n".join(lines) or "CI failed (no details were reported).")[:limit]
+        lines = []
         for r in runs:
             if r.get("conclusion") not in FAILED:
                 continue
@@ -147,6 +197,8 @@ class GitHubClient:
         return str((r or {}).get("sha") or "")
 
     async def ci_status(self, full_name: str, sha: str) -> CIResult:
-        runs = await self._get(f"/repos/{full_name}/commits/{sha}/check-runs", per_page=100)
+        runs = await self._check_runs(full_name, sha)
+        if runs is None:  # token without Checks: read: GitHub Actions runs carry the same verdicts
+            runs = await self._workflow_runs(full_name, sha)
         status = await self._get(f"/repos/{full_name}/commits/{sha}/status")
-        return summarize(list(runs.get("check_runs") or []), list(status.get("statuses") or []))
+        return summarize(runs, list(status.get("statuses") or []))

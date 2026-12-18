@@ -21,6 +21,7 @@ class FakeGitHub:
     merged: list[tuple[int, str]] = field(default_factory=list)
     merge_error: GitHubError | None = None
     failures: dict[str, str] = field(default_factory=dict)
+    missing: list[str] = field(default_factory=list)
 
     def open_pr(self, repo: str, branch: str, sha: str) -> PullInfo:
         """What the gateway's push + open_pull_request do on GitHub: a new commit moves the PR head."""
@@ -60,6 +61,9 @@ class FakeGitHub:
     async def ci_status(self, full_name: str, sha: str) -> CIResult:
         self.ci_calls.append(sha)
         return self.ci.get(sha, CIResult("pending", 0, 0))
+
+    async def missing_permissions(self, full_name: str, branch: str) -> list[str]:
+        return list(self.missing)
 
     async def pull_files(self, full_name: str, number: int) -> list[dict[str, object]]:
         return [
