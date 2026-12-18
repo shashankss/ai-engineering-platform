@@ -98,6 +98,11 @@ class BudgetExceeded(LLMError):
     """The cost limit passed by the orchestrator (what is left of the project budget) is used up."""
 
 
+class OutputLimitReached(LLMError):
+    """The model used its whole output budget without answering (reasoning models think first). Retrying with
+    the same budget fails the same way, so this is not retried as-is; `calls` holds the call for costing."""
+
+
 class StructuredOutputError(LLMError):
     """The model did not return valid JSON for the requested schema, even after a repair attempt."""
 

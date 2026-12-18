@@ -26,6 +26,7 @@ from aiep_agents.common.llm.port import (
     ChatResult,
     LLMError,
     Message,
+    OutputLimitReached,
     PaidModelRefused,
     StructuredOutputError,
     T,
@@ -142,7 +143,10 @@ class OpenRouterGateway:
             schema_name=schema.__name__,
         )
         calls: list[ChatResult] = []
-        result = await self.chat(req)
+        try:
+            result = await self.chat(req)
+        except OutputLimitReached as exc:  # nothing came back: handled like a cut-off answer below
+            result = exc.calls[-1]
         calls.append(result)
         try:
             return _parse(result.content, schema), calls
@@ -261,10 +265,8 @@ class OpenRouterGateway:
             for i, tc in enumerate(reply.get("tool_calls") or [])
             if isinstance(tc, dict)
         )
-        if not content.strip() and not calls:
-            raise LLMError(f"empty completion (finish_reason={reason})", status=502, retryable=True)
         usage = body.get("usage") or {}
-        return ChatResult(
+        result = ChatResult(
             content=content,
             model=str(body.get("model") or ""),
             provider=body.get("provider"),
@@ -277,6 +279,13 @@ class OpenRouterGateway:
             tool_calls=calls,
             finish_reason=str(reason) if reason else None,
         )
+        if not content.strip() and not calls:
+            if reason == "length":
+                raise OutputLimitReached(
+                    "the model used its whole output budget without answering", status=502, calls=[result]
+                )
+            raise LLMError(f"empty completion (finish_reason={reason})", status=502, retryable=True)
+        return result
 
 
 def _wire(m: Message) -> dict[str, Any]:

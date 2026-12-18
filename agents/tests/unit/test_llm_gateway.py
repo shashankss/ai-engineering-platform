@@ -209,6 +209,28 @@ class TestStructured:
         assert "cut off" in retry["messages"][-1]["content"]
         assert all(m["role"] != "assistant" for m in retry["messages"])  # the cut-off text is not fed back
 
+    async def test_empty_answer_at_the_limit_gets_a_bigger_budget(self) -> None:
+        empty = completion("", tokens=(10, 4000))
+        empty["choices"][0]["finish_reason"] = "length"
+        gw, rec = gateway([httpx.Response(200, json=empty), ok('{"title": "T", "steps": []}')])
+        request = ChatRequest(messages=[Message("user", "hi")], model=FREE, max_tokens=4_000)
+        plan, calls = await gw.structured(request, Plan)
+        assert plan.title == "T"
+        assert len(rec.requests) == 2  # not retried with the same budget first
+        assert rec.body(1)["max_tokens"] == 8_000
+        assert [c.completion_tokens for c in calls] == [4000, 5]  # the empty call is still costed
+
+    async def test_plain_chat_reports_the_output_limit(self) -> None:
+        from aiep_agents.common.llm.port import OutputLimitReached
+
+        empty = completion("")
+        empty["choices"][0]["finish_reason"] = "length"
+        gw, rec = gateway([httpx.Response(200, json=empty)])
+        with pytest.raises(OutputLimitReached) as err:
+            await gw.chat(req())
+        assert len(rec.requests) == 1
+        assert err.value.calls[0].finish_reason == "length"
+
     async def test_truncation_budget_has_a_ceiling(self) -> None:
         cut = completion('{"title": "T", "steps": ["x', tokens=(10, 30000))
         cut["choices"][0]["finish_reason"] = "length"

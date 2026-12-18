@@ -416,5 +416,5 @@ Install Docker Desktop (WSL2 backend), confirm the open decisions, then start Ph
 ### Next
 1. Owner: review and sign `docs/operations/security-checklist.md` (Phase 7 exit criterion).
 2. Owner decisions still open: single team vs multi-tenant (decision 4), production host and domain for TLS.
-3. Re-run the live free-model agent tests (stopped earlier for memory).
+3. ~~Re-run the live free-model agent tests~~ Done 2026-12-19: **2 passed** (5 min 39 s) on real free models after one more fix: an *empty* answer at the output limit (reasoning model spent the whole budget thinking) is now `OutputLimitReached`, not retried with the same budget; structured calls retry it with a doubled budget; analysis budget 2k→4k. Live usage: analysis 2,461 output tokens (above the old 2k budget), SRS 2,423 (10 FRs), work plan 9,982 (above the old 8k; 50 items), models `recursive/flint-v1.1:free` and `nvidia/nemotron-3-ultra-550b-a55b:free`.
 4. ~~Merge~~: PR #7 merged 2026-12-19, CI green on all 11 jobs (incl. dependency audits).

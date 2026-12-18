@@ -62,7 +62,7 @@ class TestSkills:
         assert res.prompt_version == "requirements.analyze@v1"
         assert [u.model for u in res.usage] == [FREE]
         sent = gw.requests[0]
-        assert (sent.model, sent.fallback_models, sent.max_tokens) == (FREE, ["openrouter/free"], 2000)
+        assert (sent.model, sent.fallback_models, sent.max_tokens) == (FREE, ["openrouter/free"], 4000)
 
     async def test_srs_revision_and_plan(self) -> None:
         gw = FakeGateway({"SRS": srs(), "WorkPlan": plan()})
