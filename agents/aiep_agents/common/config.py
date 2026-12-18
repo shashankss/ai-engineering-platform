@@ -18,7 +18,9 @@ def secrets_dir() -> str | None:
 
 class AgentSettings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
         env_ignore_empty=True,  # an empty variable falls back to the secret file (prod overlay blanks them)
         secrets_dir=secrets_dir(),
     )
@@ -32,6 +34,7 @@ class AgentSettings(BaseSettings):
     # Bearer token the orchestrator presents on A2A calls (shared with the worker).
     agent_a2a_token: SecretStr = SecretStr("")
     max_concurrency: int = 4
+    otel_exporter_otlp_endpoint: str = ""  # tracing off when empty
 
     openrouter_api_key: SecretStr = SecretStr("")
     openrouter_base_url: str = "https://openrouter.ai/api/v1"

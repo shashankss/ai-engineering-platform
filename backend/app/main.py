@@ -17,6 +17,7 @@ from app.api.v1.metrics import observe_request
 from app.core.config import Settings, get_settings
 from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging, get_logger
+from app.core.tracing import configure_tracing, instrument_app
 from app.events.bus import EventBus, RedisStreamBus
 from app.integrations.github.client import GitHubClient
 from app.integrations.github.port import SourceControl
@@ -127,4 +128,6 @@ def create_app(
 
     install_error_handlers(app)
     app.include_router(api_router)
+    if configure_tracing("aiep-api", settings.otel_exporter_otlp_endpoint):
+        instrument_app(app)
     return app

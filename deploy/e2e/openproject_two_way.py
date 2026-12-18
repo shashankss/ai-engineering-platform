@@ -5,7 +5,7 @@ import asyncio, os, re, sys, time
 import httpx
 
 env = dict(re.findall(r"^([A-Z_]+)=(.*)$", open(sys.argv[1], encoding="utf-8").read(), re.M))
-P = "http://localhost:8080/api/v1"
+P = "http://127.0.0.1:8080/api/v1"
 OP = "http://localhost:8081/api/v3"
 opauth = ("apikey", env["OPENPROJECT_API_KEY"])
 

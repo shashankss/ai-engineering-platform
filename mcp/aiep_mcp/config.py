@@ -31,7 +31,9 @@ def secrets_dir() -> str | None:
 
 class GatewaySettings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
         env_ignore_empty=True,  # an empty variable falls back to the secret file (prod overlay blanks them)
         secrets_dir=secrets_dir(),
     )
@@ -71,6 +73,7 @@ class GatewaySettings(BaseSettings):
     max_write_bytes: int = 1_000_000
     max_command_seconds: int = 600
     output_tail_bytes: int = 16_000
+    otel_exporter_otlp_endpoint: str = ""  # tracing off when empty
 
     def secret_values(self) -> list[str]:
         vals = [

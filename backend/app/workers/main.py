@@ -13,6 +13,7 @@ from redis.asyncio import Redis
 from app.core.config import Settings, get_settings
 from app.core.locks import exclusive, is_locked
 from app.core.logging import configure_logging, get_logger
+from app.core.tracing import configure_tracing, span
 from app.domain.enums import AgentRole
 from app.events.bus import RedisStreamBus
 from app.events.outbox import relay_outbox
@@ -53,6 +54,7 @@ def build_openproject_sync(settings: Settings) -> OpenProjectSync | None:
 async def startup(ctx: dict[str, Any]) -> None:
     settings = get_settings()
     configure_logging(settings.log_level, settings.secret_values())
+    configure_tracing("aiep-worker", settings.otel_exporter_otlp_endpoint)
     ctx["db"] = Database(settings.database_url)
     ctx["redis_events"] = Redis.from_url(settings.redis_url)
     ctx["bus"] = RedisStreamBus(ctx["redis_events"], settings.events_stream, settings.events_stream_maxlen)
@@ -177,7 +179,10 @@ async def workflow_dispatch_job(ctx: dict[str, Any]) -> int:
 
 async def run_workflow_job(ctx: dict[str, Any], run_id: str) -> str:
     runner: WorkflowRunner = ctx["workflows"]
-    return await runner.run(uuid.UUID(run_id))
+    with span("workflow.run", run_id=run_id) as s:
+        result = await runner.run(uuid.UUID(run_id))
+        s.set_attribute("result", result)
+        return result
 
 
 async def a2a_reconcile_job(ctx: dict[str, Any]) -> dict[str, int]:
@@ -209,7 +214,8 @@ async def workflow_recover_job(ctx: dict[str, Any]) -> int:
 
 async def github_webhooks_job(ctx: dict[str, Any]) -> int:
     """Apply received GitHub webhooks (PR state, CI results)."""
-    return await process_github_webhooks(ctx["db"].sessionmaker, ctx.get("github"))
+    with span("github.webhooks"):
+        return await process_github_webhooks(ctx["db"].sessionmaker, ctx.get("github"))
 
 
 async def ci_poll_job(ctx: dict[str, Any]) -> dict[str, int] | None:

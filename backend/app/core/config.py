@@ -124,6 +124,7 @@ class Settings(BaseSettings):
     approval_ttl_hours: float = 0  # pending approvals expire after this (0 = never)
     notify_webhook_url: str = ""  # Slack-compatible incoming webhook for approvals and failures
     metrics_enabled: bool = True  # Prometheus /metrics (internal network only)
+    otel_exporter_otlp_endpoint: str = ""  # e.g. http://tempo:4318; empty = tracing off
 
     # Artifact store: a local volume until the S3-compatible store is chosen (decisions.md).
     artifacts_dir: str = "./.artifacts"

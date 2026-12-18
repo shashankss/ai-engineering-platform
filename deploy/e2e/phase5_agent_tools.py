@@ -73,7 +73,7 @@ def outer(env_file: str) -> None:
     import httpx
 
     env = dict(re.findall(r"^([A-Z_]+)=(.*)$", open(env_file, encoding="utf-8").read(), re.M))
-    api = "http://localhost:8080/api/v1"
+    api = "http://127.0.0.1:8080/api/v1"
     with httpx.Client(timeout=30) as c:
         tok = c.post(f"{api}/auth/login", json={"email": env["BOOTSTRAP_ADMIN_EMAIL"], "password": env["BOOTSTRAP_ADMIN_PASSWORD"]}).json()["access_token"]
         h = {"Authorization": f"Bearer {tok}"}
