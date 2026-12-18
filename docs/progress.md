@@ -256,7 +256,8 @@ Install Docker Desktop (WSL2 backend), confirm the open decisions, then start Ph
 | Backend `pytest` | **157 passed, 4 skipped** (+15 in `test_architecture.py`: callbacks end to end, callback auth/idempotency, worker restart while the agent works, idempotent submit, Supervisor revise loop, auto-revision limit, request changes/reject, halt + human retry, in-graph retry, reconciler with lost callback, reconciler with lost task, early-callback race, circuit breaker; Phase 3 workflow tests now run the full graph) |
 | Agents `pytest` | **63 passed, 2 skipped**: engineering skills, `architecture.validate`, golden prompts (4 new), push notifications + retries, **a2a-sdk v0.3 contract tests**, service without a key |
 | Frontend vitest | **9 passed** (+2: architecture approval with review findings, Execution History totals and artifacts). eslint, tsc, build pass |
-| ruff / format / mypy --strict | pass (backend, agents, contracts) |
+| ruff / format / mypy --strict | pass (backend, agents, contracts). Correction: CI on the PRs caught one E501 (Phase 4) and one PT018 (Phase 3) in backend tests, fixed in `ae784c1` / `5b2878b` |
+| GitHub CI on PRs #3 and #4 (after the lint fixes): backend (incl. PostgreSQL 16 service), agents, frontend, compose | ✅ all green; **#3 and #4 merged to `main` (`daae854`)** |
 | PostgreSQL integration (Linux container + postgres:16): migrations 0001-0004, trigger, CHECKs, workflow surviving a worker restart through stages 1-7 | ✅ **3 passed** |
 | Live stack: migration 0004 on PG; registry discovered `supervisor-agent` + `engineering-agent`; smoke OK | ✅ |
 | Live: `/api/v1/internal/*` blocked at Traefik (418 from `noop@internal`), reachable on the core network | ✅ (after restarting Traefik, see decisions) |
@@ -268,4 +269,5 @@ Install Docker Desktop (WSL2 backend), confirm the open decisions, then start Ph
 
 ### Next
 1. Owner: add the free OpenRouter key and run the real-model checks listed above.
-2. Phase 5 (GitHub + MCP + sandboxes) needs the **GitHub auth decision** (GitHub App vs fine-grained PAT, and a test repo). See decisions.md → Pending.
+2. ~~Open and merge the PRs~~: #3 and #4 merged 2026-12-18, CI green.
+3. Phase 5 (GitHub + MCP + sandboxes) needs the **GitHub auth decision** (GitHub App vs fine-grained PAT, and a test repo). See decisions.md → Pending.
