@@ -111,6 +111,11 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
 1. **Owner**: put the free OpenRouter key in `.env` (`OPENROUTER_API_KEY`), enable free endpoints at openrouter.ai/settings/privacy, then `docker compose -f deploy/docker-compose.yml --env-file .env up -d supervisor-agent engineering-agent` and run:
    - `cd agents && OPENROUTER_TEST_API_KEY=<key> .venv/Scripts/python -m pytest -m integration -s`
    - `python deploy/e2e/phase3_lifecycle.py .env` and `python deploy/e2e/phase4_architecture.py .env` (real agents; free models can take minutes per call).
-2. Decide whether to open PRs for `phase-3/supervisor` and `phase-4/engineering` (stacked), as was done for phases 1–2.
+2. ~~Decide on PRs~~ Done: PRs #3 and #4 merged into `main` (see the Update below).
 3. **Phase 5 is blocked on the GitHub decision** (decisions.md → Pending #2): GitHub App or fine-grained PAT, which account/org, and a dedicated test repo.
 4. On a new machine: `pip install -e ../contracts -e ".[dev]"` in both `backend/` and `agents/` venvs. With Smart App Control on, see the workarounds above.
+
+### Update (same session): PRs #3 (Phase 3) and #4 (Phase 4) merged into `main`
+- The first CI run failed `backend` lint on both PRs: ruff PT018 in `test_workflow_postgres.py` (Phase 3), and E501 in `test_a2a_storage_registry.py` (Phase 4). The E501 was a real miss on Phase 4. My earlier "lint clean" for Phase 4 was wrong.
+- Fixed with `5b2878b` and `ae784c1`. CI was then all green, including the backend PostgreSQL integration tests. PR #4 was retargeted to `main` after #3 merged.
+- `main` is now `daae854`. Start Phase 5 from `main` on `phase-5/<name>` once the GitHub decision is made.
