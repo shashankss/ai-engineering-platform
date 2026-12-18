@@ -60,11 +60,12 @@ Format: date, decision, why. Add new entries at the bottom of each section.
 | 2026-12-18 | Agent callbacks are internal-network only: Traefik routes `/api/v1/internal` to `noop@internal` (418); agents call `http://api:8000`. **Restart Traefik after editing `deploy/traefik/dynamic.yml` on Windows** (bind-mount file watching doesn't fire) | Least exposure |
 | 2026-12-18 | A2A wire compatibility is tested against the official `a2a-sdk` v0.3 models (`a2a.compat.v0_3.types`, dev-only dependency) | Spec conformance without adopting the SDK runtime |
 | 2026-12-18 | Windows dev hosts with **Smart App Control** on: use pure-Python SQLAlchemy (`--no-binary sqlalchemy`), the pure mypy wheel, and rolldown's WASI binding (`NAPI_RS_FORCE_WASI=1`). Run PostgreSQL/psycopg tests in a Linux container | SAC blocks freshly downloaded unsigned native modules; we don't weaken the OS policy |
+| 2026-12-18 | **GitHub auth = fine-grained PAT on the owner's user account (`shashankss`)**, not a GitHub App (owner's choice). The token lives only in `.env` (`GITHUB_TOKEN`), scoped to the dedicated test repo `shashankss/aiep-sandbox` only, with Contents, Pull requests, Commit statuses/Checks (read), Actions (read), Metadata (read) and Webhooks permissions. The GitHub client stays behind a port so a GitHub App adapter can be added later | Owner's choice. Simpler setup for a single-owner capstone; no app installation flow |
 
 ## Pending (need the owner's answer)
 
 1. ~~Docker host~~: Docker Desktop on the office machine (done 2026-12-18). Home machine: confirm when resuming.
-2. **GitHub auth**: GitHub App (recommended) or fine-grained PAT. Org or user account. A dedicated test repo for agent PRs.
+2. ~~GitHub auth~~: fine-grained PAT on the owner's user account (decided 2026-12-18). Test repo created: private `shashankss/aiep-sandbox` (README, `pytest` CI workflow, first run green). **Still needed: the owner creates the PAT** (fine-grained PATs can only be created in the GitHub web UI) and puts it in `.env` as `GITHUB_TOKEN`.
 3. ~~Models~~: free OpenRouter models (decided 2026-12-18). Budget is effectively $0. The `DEFAULT_PROJECT_BUDGET_USD` guard still applies if paid models are ever enabled.
 4. **Auth**: local accounts now and OIDC later? Single team or multi-tenant?
 5. **Artifact store**: which S3-compatible image replaces `minio/minio` (e.g. a pinned MinIO build from another registry, SeaweedFS or Garage)? Not blocking: Phase 3 uses a local-volume store behind the `ArtifactStore` port.
