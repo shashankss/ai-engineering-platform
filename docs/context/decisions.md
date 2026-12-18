@@ -85,6 +85,12 @@ Format: date, decision, why. Add new entries at the bottom of each section.
 | 2026-12-18 | **Metrics**: Prometheus text at `/api/v1/metrics` (internal only, blocked at Traefik): platform numbers computed from PostgreSQL at scrape time + in-process HTTP request metrics labelled by route template. **Tracing (OpenTelemetry) is deferred to Phase 7** with the monitoring stack | Correct across replicas and restarts without a metrics pipeline; OTel adds dependencies better installed with the collector |
 | 2026-12-18 | Structured LLM answers that stop at the output limit (`finish_reason=length`) are retried afresh with a doubled budget (ceiling 32k), not "repaired" with the cut text; SRS/plan budgets raised to 12k/16k | Live free-model run: GLM 5.3 (reasoning) truncated the work plan at 8k tokens |
 | 2026-12-18 | Repository linking probes the token's real access (branches, PRs, check runs) and fails on missing Contents/Pull requests; CI falls back to the Actions API when the token lacks Checks: read | The repo's `permissions` field reflects the account's role, not a fine-grained token's grants (found with the owner's token) |
+| 2026-12-19 | **Secrets as Docker secret files** in production (`secrets_dir`), with `env_ignore_empty` so blanked variables can't shadow them; generator/rotation script; `.env` holds no secret values in production | Secrets out of process environments and compose files |
+| 2026-12-19 | TLS at Traefik (Let's Encrypt HTTP challenge), HSTS; production overlay rather than a separate compose file | One topology for dev and prod |
+| 2026-12-19 | **SSO = generic OpenID Connect** (code + PKCE), single team; users created on first login with a role from a mapped claim (default viewer); local logins kept | Works with any provider; owner picks the provider later. Multi-tenancy still open (decision 4) |
+| 2026-12-19 | Tracing: OpenTelemetry over OTLP/HTTP to Tempo (monitoring profile); metrics stay DB-derived | No collector to run; traces optional |
+| 2026-12-19 | Backups: logical pg_dump + artifacts tarball + manifest, verified by a restore drill; WAL archiving for PITR | Restorable and provable without stopping the platform |
+| 2026-12-19 | Concurrency: per-agent in-flight limit with first-come-first-served waiting (interrupt `agent_busy`), recovery sweep for missed wake-ups; awaited rows locked before a run records its interrupt | Fair sharing across projects; found and fixed a real race live |
 
 ## Pending (need the owner's answer)
 

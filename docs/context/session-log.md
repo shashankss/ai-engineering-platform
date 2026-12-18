@@ -158,3 +158,14 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
 2. Re-run the agents' live OpenRouter tests (the last run was stopped for low memory).
 3. ~~Open a PR for `phase-6/qa-governance`~~ Done: PR #6 merged into `main` (CI green on all six jobs); branch deleted.
 4. Phase 7: production readiness, including OpenTelemetry tracing.
+
+## Session 2, continued — 2026-12-19: Phase 6 merged, Phase 7 built
+- PR #6 merged. Phase 7 on `phase-7/production`: secrets as files, production TLS overlay, security headers, login throttling, gVisor option, dependency audits, OIDC SSO, OpenTelemetry + monitoring profile, backups with a restore drill, per-agent concurrency, operations docs. Details and results: progress.md → Phase 7.
+- Live: production overlay over HTTPS; restore drill OK; three projects at once completed on real GitHub (after fixing a merge race and a missed-wake-up race found by the run).
+- Local `.env` changes (values never printed): `DEV_MAX_TASKS_PER_RUN=0`, `AGENT_MAX_INFLIGHT=2`, `OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4318`, `GRAFANA_ADMIN_PASSWORD`. `secrets/` generated from `.env` (git-ignored).
+- This machine: a WSL process holds `[::1]:8080`, so `localhost:8080` can hit it; scripts use `127.0.0.1:8080`.
+
+### Where to pick up next
+1. **Owner:** sign `docs/operations/security-checklist.md`; decide single team vs multi-tenant; choose the production host/domain.
+2. Open a PR for `phase-7/production` when the owner asks.
+3. Re-run the live free-model agent tests.
