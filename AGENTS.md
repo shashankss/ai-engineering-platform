@@ -68,6 +68,7 @@ tests/e2e/          Cross-service tests
 - Agents: `cd agents && .venv/Scripts/python -m pytest -q -rs`, `ruff check . ../contracts`, `mypy aiep_agents ../contracts/aiep_contracts tests`
 - MCP gateway: `cd mcp && .venv/Scripts/python -m pytest -q -rs`, `ruff check .`, `mypy aiep_mcp tests`
 - Sandbox: `cd sandbox && .venv/Scripts/python -m pytest -q -rs`, `ruff check .`, `mypy aiep_sandbox tests`
+- Live Phase 6 check (stack up, GITHUB_TOKEN set, stub agents with `STUB_BUGGY_FIRST=1`): `deploy/e2e/phase6_lifecycle.py`
 - Live Phase 5 checks (stack up): `deploy/e2e/phase5_sandbox.py` (inside mcp-gateway), `phase5_tools.py`, `phase5_agent_tools.py`, `phase5_development.py` (needs `GITHUB_TOKEN`)
 - Setup (each venv): `pip install -e ../contracts -e ".[dev]"`. Windows with Smart App Control: see decisions.md
 - Prompt changed on purpose: `UPDATE_GOLDEN=1 pytest -k golden` and review the diff

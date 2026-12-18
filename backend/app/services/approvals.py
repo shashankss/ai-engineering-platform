@@ -7,17 +7,25 @@ one transaction. The API never runs the workflow itself.
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import Conflict, Forbidden, NotFound
-from app.domain.enums import ApprovalDecision, ApprovalStatus, ApprovalType, WorkflowStatus
-from app.domain.principal import Principal
+from app.domain.enums import ApprovalDecision, ApprovalStatus, ApprovalType, UserRole, WorkflowStatus
+from app.domain.principal import SYSTEM, Principal
 from app.events.outbox import record_event
 from app.persistence.base import utcnow
 from app.persistence.models import Approval, WorkflowRun
+
+# Who may decide what: security and deployment decisions need an admin; everything else an approver.
+REQUIRED_ROLE: dict[ApprovalType, UserRole] = {t: UserRole.APPROVER for t in ApprovalType} | {
+    ApprovalType.SECURITY: UserRole.ADMIN,
+    ApprovalType.DEPLOYMENT: UserRole.ADMIN,
+}
+EXPIRED = "expired"  # resume-payload decision for an approval nobody decided in time
 
 _STATUS = {
     ApprovalDecision.APPROVE: ApprovalStatus.APPROVED,
@@ -36,8 +44,10 @@ async def ensure_pending(
     context: dict[str, Any],
     requested_by: str,
     actor: Principal,
+    ttl_hours: float = 0,
 ) -> Approval:
-    """Idempotent: a replayed workflow node finds the approval it already requested for the same subject."""
+    """Idempotent: a replayed workflow node finds the approval it already requested for the same subject.
+    With `ttl_hours` the approval expires (see `expire_due`) if nobody decides it in time."""
     existing = (
         await session.scalars(
             select(Approval).where(
@@ -56,6 +66,7 @@ async def ensure_pending(
         status=ApprovalStatus.PENDING,
         requested_by=requested_by,
         context={**context, "subject_key": subject_key},
+        due_at=utcnow() + timedelta(hours=ttl_hours) if ttl_hours > 0 else None,
     )
     session.add(approval)
     await session.flush()
@@ -66,7 +77,12 @@ async def ensure_pending(
         entity_type="approval",
         entity_id=approval.id,
         project_id=project_id,
-        data={"type": type_.value, "requested_by": requested_by},
+        data={
+            "type": type_.value,
+            "requested_by": requested_by,
+            "required_role": REQUIRED_ROLE[type_].value,
+            **({"due_at": approval.due_at.isoformat()} if approval.due_at else {}),
+        },
     )
     return approval
 
@@ -112,6 +128,9 @@ async def decide(
         raise Conflict(f"Approval is already {approval.status.value}")
     if approval.requested_by == actor.actor_id:
         raise Forbidden("You cannot decide an approval you requested")
+    needed = REQUIRED_ROLE[approval.type]
+    if not actor.has_role(needed):
+        raise Forbidden(f"{approval.type.value.replace('_', ' ')} approvals need the {needed.value} role")
     if decision == ApprovalDecision.REQUEST_CHANGES and not (comment or "").strip():
         raise Conflict("Requesting changes needs a comment saying what to change")
     run: WorkflowRun | None = None
@@ -152,3 +171,50 @@ async def decide(
             data={"reason": "approval", "approval_id": str(approval.id), "decision": decision.value},
         )
     return approval
+
+
+async def expire_due(session: AsyncSession) -> list[uuid.UUID]:
+    """Expire pending approvals past their due time and resume the waiting runs with decision "expired"."""
+    due = (
+        await session.scalars(
+            select(Approval)
+            .where(
+                Approval.status == ApprovalStatus.PENDING,
+                Approval.due_at.is_not(None),
+                Approval.due_at < utcnow(),
+            )
+            .with_for_update(skip_locked=True)
+        )
+    ).all()
+    for approval in due:
+        approval.status = ApprovalStatus.EXPIRED
+        approval.decided_at = utcnow()
+        record_event(
+            session,
+            event_type="approval.expired",
+            actor=SYSTEM,
+            entity_type="approval",
+            entity_id=approval.id,
+            project_id=approval.project_id,
+            data={"type": approval.type.value},
+        )
+        if approval.workflow_run_id is None:
+            continue
+        run = await session.get(WorkflowRun, approval.workflow_run_id, with_for_update=True)
+        if (
+            run is not None
+            and run.status == WorkflowStatus.INTERRUPTED
+            and (run.pending_interrupt or {}).get("approval_id") == str(approval.id)
+        ):
+            run.status = WorkflowStatus.QUEUED
+            run.resume_payload = {"approval_id": str(approval.id), "decision": EXPIRED}
+            record_event(
+                session,
+                event_type="workflow.resumed",
+                actor=SYSTEM,
+                entity_type="workflow_run",
+                entity_id=run.id,
+                project_id=run.project_id,
+                data={"reason": "approval_expired", "approval_id": str(approval.id)},
+            )
+    return [a.id for a in due]

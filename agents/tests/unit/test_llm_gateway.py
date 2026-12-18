@@ -196,6 +196,28 @@ class TestStructured:
         assert "steps" in repair[-1]["content"]
         assert rec.body(1)["temperature"] == 0.0
 
+    async def test_truncated_answer_is_retried_with_a_bigger_budget(self) -> None:
+        cut = completion('{"title": "T", "steps": ["a very long', tokens=(10, 8000))
+        cut["choices"][0]["finish_reason"] = "length"
+        gw, rec = gateway([httpx.Response(200, json=cut), ok('{"title": "T", "steps": ["a"]}')])
+        request = ChatRequest(messages=[Message("user", "hi")], model=FREE, max_tokens=8_000)
+        plan, calls = await gw.structured(request, Plan)
+        assert plan.steps == ["a"]
+        assert len(calls) == 2
+        retry = rec.body(1)
+        assert retry["max_tokens"] == 16_000
+        assert "cut off" in retry["messages"][-1]["content"]
+        assert all(m["role"] != "assistant" for m in retry["messages"])  # the cut-off text is not fed back
+
+    async def test_truncation_budget_has_a_ceiling(self) -> None:
+        cut = completion('{"title": "T", "steps": ["x', tokens=(10, 30000))
+        cut["choices"][0]["finish_reason"] = "length"
+        gw, rec = gateway([httpx.Response(200, json=cut), ok('{"title": "T", "steps": []}')])
+        await gw.structured(
+            ChatRequest(messages=[Message("user", "hi")], model=FREE, max_tokens=30_000), Plan
+        )
+        assert rec.body(1)["max_tokens"] == 32_000
+
     async def test_invalid_twice_raises(self) -> None:
         gw, _ = gateway([ok("not json"), ok("still not json")])
         with pytest.raises(StructuredOutputError, match="Plan"):

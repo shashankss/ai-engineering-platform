@@ -88,11 +88,25 @@ class Settings(BaseSettings):
 
     # Development stage (stages 8-11).
     development_stage_enabled: bool = True
-    dev_max_tasks_per_run: int = 1
+    dev_max_tasks_per_run: int = 0  # 0 = every ready task (Phase 6 runs on to release)
     dev_max_agent_steps: int = 30
     dev_max_step_attempts: int = 3
     ci_poll_seconds: int = 30
     ci_timeout_minutes: int = 60
+
+    # QA, review and release (stages 12-17, Phase 6). Off = the Phase 5 ending (CI result -> task status).
+    qa_stage_enabled: bool = True
+    rework_max_attempts: int = 3  # code.fix rounds after CI/test failures before a human intervention
+    review_max_auto_rounds: int = 2  # Supervisor "request_changes" rounds before the human review anyway
+    code_review_approval_required: bool = True  # human code review before merge
+    merge_on_approval: bool = True  # the platform squash-merges after the human approval (agents never merge)
+    release_approval_required: bool = True
+    deployment_approval_required: bool = True
+
+    # Governance
+    approval_ttl_hours: float = 0  # pending approvals expire after this (0 = never)
+    notify_webhook_url: str = ""  # Slack-compatible incoming webhook for approvals and failures
+    metrics_enabled: bool = True  # Prometheus /metrics (internal network only)
 
     # Artifact store: a local volume until the S3-compatible store is chosen (decisions.md).
     artifacts_dir: str = "./.artifacts"

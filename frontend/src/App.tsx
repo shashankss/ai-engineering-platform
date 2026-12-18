@@ -2,10 +2,11 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./auth/AuthContext";
 import { Layout } from "./components/Layout";
 import { AgentsPage } from "./pages/AgentsPage";
+import { AnalyticsPage } from "./pages/AnalyticsPage";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
+import { DevelopmentPage } from "./pages/DevelopmentPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { LoginPage } from "./pages/LoginPage";
-import { PlaceholderPage } from "./pages/PlaceholderPage";
 import { PortfolioPage } from "./pages/PortfolioPage";
 import { ProjectPage } from "./pages/ProjectPage";
 
@@ -19,12 +20,10 @@ export function App() {
         <Route index element={<PortfolioPage />} />
         <Route path="projects/:id" element={<ProjectPage />} />
         <Route path="agents" element={<AgentsPage />} />
-        <Route path="development" element={<PlaceholderPage title="Development Workspace" phase={5}
-          description="Repositories, branches, commits, pull requests, build status and test results." />} />
+        <Route path="development" element={<DevelopmentPage />} />
         <Route path="approvals" element={<ApprovalsPage />} />
         <Route path="history" element={<HistoryPage />} />
-        <Route path="analytics" element={<PlaceholderPage title="Analytics" phase={6}
-          description="Progress, task completion, agent productivity, defect trends, model consumption and cycle time." />} />
+        <Route path="analytics" element={<AnalyticsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

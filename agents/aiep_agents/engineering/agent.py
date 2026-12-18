@@ -29,6 +29,7 @@ from aiep_contracts.engineering import (
     DesignInput,
     SchemaDesign,
 )
+from aiep_contracts.quality import SKILL_FIX
 from pydantic import BaseModel
 
 from aiep_agents.common.base import BaseAgent, SkillContext, SkillError, SkillOutput, SkillSpec
@@ -38,6 +39,7 @@ from aiep_agents.common.tools import ToolConnector, ToolsUnavailable, mcp_tools
 from aiep_agents.engineering.dev import (
     WORK_TOOLS,
     dev_output,
+    render_fix,
     render_implement,
     render_tests,
     submit_pr,
@@ -51,6 +53,7 @@ PROMPT_VERSIONS = {
     SKILL_API: "v1",
     SKILL_IMPLEMENT: "v1",
     SKILL_TESTS: "v1",
+    SKILL_FIX: "v1",
 }
 MAX_TOKENS = {
     SKILL_ARCHITECTURE: 10_000,
@@ -58,6 +61,7 @@ MAX_TOKENS = {
     SKILL_API: 8_000,
     SKILL_IMPLEMENT: 8_000,
     SKILL_TESTS: 8_000,
+    SKILL_FIX: 8_000,
 }
 
 
@@ -137,6 +141,13 @@ class EngineeringAgent(BaseAgent):
                 self._tests,
             ),
             (
+                SKILL_FIX,
+                "Fix",
+                "Fixes CI failures or review findings on the task branch.",
+                DevInput,
+                self._fix,
+            ),
+            (
                 SKILL_PR,
                 "Submit pull request",
                 "Commits, pushes the task branch and opens the PR.",
@@ -165,6 +176,9 @@ class EngineeringAgent(BaseAgent):
 
     async def _implement(self, ctx: SkillContext, i: DevInput) -> SkillOutput:
         return await self._loop(ctx, i, SKILL_IMPLEMENT, render_implement(self.prompts[SKILL_IMPLEMENT], i))
+
+    async def _fix(self, ctx: SkillContext, i: DevInput) -> SkillOutput:
+        return await self._loop(ctx, i, SKILL_FIX, render_fix(self.prompts[SKILL_FIX], i))
 
     async def _tests(self, ctx: SkillContext, i: DevInput) -> SkillOutput:
         return await self._loop(ctx, i, SKILL_TESTS, render_tests(self.prompts[SKILL_TESTS], i))

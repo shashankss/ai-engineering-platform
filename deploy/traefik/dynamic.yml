@@ -2,13 +2,14 @@
 http:
   routers:
     api:
-      # Agent callbacks (/api/v1/internal) are for the internal network only: agents call http://api:8000.
-      rule: "PathPrefix(`/api`) && !PathPrefix(`/api/v1/internal`)"
+      # Agent callbacks and tool audit (/api/v1/internal) and Prometheus metrics (/api/v1/metrics) are for the
+      # internal network only: agents, the MCP gateway and Prometheus call http://api:8000 directly.
+      rule: "PathPrefix(`/api`) && !PathPrefix(`/api/v1/internal`) && !Path(`/api/v1/metrics`)"
       service: api
       entryPoints: [web]
       middlewares: [secure-headers]
     internal-blocked:
-      rule: "PathPrefix(`/api/v1/internal`)"
+      rule: "PathPrefix(`/api/v1/internal`) || Path(`/api/v1/metrics`)"
       service: noop@internal
       entryPoints: [web]
       priority: 1000

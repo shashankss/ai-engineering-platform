@@ -75,3 +75,16 @@ async def mcp_tools(access: ToolAccess, timeout: float = 900) -> AsyncIterator[T
             yield MCPToolClient(client)
     except (httpx2.HTTPError, OSError) as exc:
         raise ToolsUnavailable(f"MCP gateway unavailable: {type(exc).__name__}") from exc
+    except BaseExceptionGroup as group:
+        # The SDK runs the session in a task group, so errors raised in our block (e.g. a SkillError
+        # saying a push was refused) arrive wrapped. Surface the real cause, not "ExceptionGroup".
+        inner = first_leaf(group)
+        if isinstance(inner, httpx2.HTTPError | OSError):
+            raise ToolsUnavailable(f"MCP gateway unavailable: {type(inner).__name__}") from group
+        raise inner from None
+
+
+def first_leaf(exc: BaseException) -> BaseException:
+    while isinstance(exc, BaseExceptionGroup) and exc.exceptions:
+        exc = exc.exceptions[0]
+    return exc

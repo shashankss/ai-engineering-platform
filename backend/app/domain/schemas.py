@@ -385,6 +385,8 @@ class PullRequestOut(ORM):
     id: uuid.UUID
     task_id: uuid.UUID | None
     task_title: str | None = None
+    project_id: uuid.UUID | None = None
+    project_name: str | None = None
     number: int
     url: str | None
     title: str | None

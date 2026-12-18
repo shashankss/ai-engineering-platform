@@ -166,3 +166,24 @@ export interface ArchitectureReview {
   findings: { severity: string; area: string; description: string; suggestion?: string }[];
   requirement_coverage: Record<string, string>;
 }
+
+// ---- QA, governance, analytics (Phase 6)
+export type Coverage = "covered" | "partial" | "missing";
+export interface ReviewFinding { severity: "low" | "medium" | "high" | "critical"; area: string; file?: string; description: string; suggestion?: string }
+export interface CodeReview { verdict: "approve" | "request_changes"; summary: string; findings: ReviewFinding[]; acceptance_coverage: Record<string, Coverage> }
+export interface DeliverableReport { verdict: "ready" | "not_ready"; summary: string; requirement_coverage: Record<string, Coverage>; gaps: string[]; release_notes: string }
+export interface PullRequestRow extends PullRequest { project_id: string | null; project_name: string | null }
+export interface CostAnalytics {
+  days: number; total_calls: number; total_cost_usd: string;
+  by_model: { model: string; calls: number; prompt_tokens: number; completion_tokens: number; cost_usd: string }[];
+  by_agent: { agent: string; calls: number; cost_usd: string }[];
+  by_project: { project_id: string; name: string; calls: number; cost_usd: string }[];
+  daily: { day: string; calls: number; cost_usd: string }[];
+}
+export interface DeliveryAnalytics {
+  project_id: string | null; tasks_by_status: Record<string, number>; rework_bugs: number;
+  pull_requests: { total: number; open: number; merged: number; closed: number };
+  ci: { runs: number; pass_rate: number | null; first_time_pass_rate: number | null };
+  approvals: { type: string; decided: number; median_hours: number }[];
+  tool_calls: Record<string, number>;
+}

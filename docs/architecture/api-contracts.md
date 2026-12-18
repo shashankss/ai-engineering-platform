@@ -187,3 +187,16 @@ Rules: the `data` schema for each `event_type@version` lives in `backend/app/eve
 New events: `github.repository_linked|repository_unlinked`, `workspace.created|destroyed`; used: `github.pr_opened|pr_updated|pr_merged|ci_completed`, `testrun.completed`, `agent.tool.invoked|denied`.
 New workflow interrupt kinds: `repository` (waiting for a link) and `ci` (`pull_request_id`, `number`).
 New skills (Engineering Agent): `code.implement`, `tests.write` (input `DevInput` with `tools: ToolAccess`), `pr.submit` (`PrInput` → `PrOutput`); see `contracts/aiep_contracts/development.py`.
+
+## Phase 6 additions (as implemented)
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| GET | `/pull-requests?state=` | viewer | Agent PRs across projects (project, task, CI, test runs) |
+| GET | `/analytics/costs?days=` | viewer | LLM calls, tokens and cost by model, agent, project and day |
+| GET | `/analytics/delivery?project_id=` | viewer | Tasks by status, rework bugs, PRs, CI pass rate and first-time pass rate, approval latency, tool calls |
+| GET | `/metrics` | internal network only | Prometheus text format |
+| POST | `/approvals/{id}/decision` | approver; **admin** for `security` and `deployment` | 403 names the required role; an expired approval answers 409 |
+
+Approval types used by the workflow: `srs`, `architecture`, `code_review`, `security`, `intervention`, `release`, `deployment`. Context keys per type are shown by the Approval Center (PR number/url/head SHA/CI/review artifact; escalation `reason`; `deliverable_artifact_id`).
+New skills: Engineering `code.fix` (DevInput with `feedback`), Supervisor `code.review` (`CodeReviewInput` → `CodeReview`) and `deliverable.validate` (`DeliverableInput` → `DeliverableReport`); see `contracts/aiep_contracts/quality.py`.
+New events: `task.qa_completed`, `github.pr_merge_failed`, `release.prepared`; used: `task.rework_created`, `approval.expired`, `project.completed`, `github.pr_merged`.

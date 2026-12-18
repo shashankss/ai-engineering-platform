@@ -18,11 +18,20 @@ class FakeGitHub:
     pulls: dict[tuple[str, int], PullInfo] = field(default_factory=dict)
     ci: dict[str, CIResult] = field(default_factory=dict)
     ci_calls: list[str] = field(default_factory=list)
+    merged: list[tuple[int, str]] = field(default_factory=list)
+    merge_error: GitHubError | None = None
+    failures: dict[str, str] = field(default_factory=dict)
+    missing: list[str] = field(default_factory=list)
 
     def open_pr(self, repo: str, branch: str, sha: str) -> PullInfo:
-        """What the gateway's open_pull_request does on GitHub."""
-        for pr in self.pulls.values():
+        """What the gateway's push + open_pull_request do on GitHub: a new commit moves the PR head."""
+        for key, pr in self.pulls.items():
             if pr.head_ref == branch:
+                if pr.head_sha != sha:
+                    pr = PullInfo(
+                        pr.id, pr.number, pr.url, pr.title, pr.state, pr.merged, branch, sha, pr.base_ref
+                    )
+                    self.pulls[key] = pr
                 return pr
         number = len(self.pulls) + 1
         pr = PullInfo(
@@ -52,6 +61,37 @@ class FakeGitHub:
     async def ci_status(self, full_name: str, sha: str) -> CIResult:
         self.ci_calls.append(sha)
         return self.ci.get(sha, CIResult("pending", 0, 0))
+
+    async def missing_permissions(self, full_name: str, branch: str) -> list[str]:
+        return list(self.missing)
+
+    async def pull_files(self, full_name: str, number: int) -> list[dict[str, object]]:
+        return [
+            {
+                "filename": "app/models.py",
+                "status": "added",
+                "additions": 4,
+                "deletions": 0,
+                "patch": "+class Task: ...",
+            }
+        ]
+
+    async def failure_details(self, full_name: str, sha: str, limit: int = 8000) -> str:
+        return self.failures.get(
+            sha, "Check 'test' failure: 1 failed\n  tests/test_models.py:3: failure: assert 1 == 2"
+        )
+
+    async def merge_pull(self, full_name: str, number: int, sha: str, title: str) -> str:
+        if self.merge_error is not None:
+            err, self.merge_error = self.merge_error, None
+            raise err
+        pr = self.pulls[(full_name, number)]
+        assert pr.head_sha == sha, "merge must be pinned to the approved head"
+        self.pulls[(full_name, number)] = PullInfo(
+            pr.id, pr.number, pr.url, pr.title, "closed", True, pr.head_ref, sha, pr.base_ref
+        )
+        self.merged.append((number, sha))
+        return "m" * 40
 
     async def aclose(self) -> None:
         return None

@@ -35,6 +35,7 @@ from aiep_agents.common.llm.port import (
 log = structlog.get_logger(__name__)
 RETRYABLE_STATUS = {408, 429, 500, 502, 503, 504}
 FREE_ROUTER = "openrouter/free"
+MAX_OUTPUT_TOKENS = 32_000  # ceiling for the retry after a truncated structured answer
 _FENCE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.S)
 
 
@@ -147,20 +148,38 @@ class OpenRouterGateway:
             return _parse(result.content, schema), calls
         except (ValueError, ValidationError) as exc:
             first_error = _brief(exc)
-        log.info("structured_output_repair", schema=schema.__name__, error=first_error[:300])
-        repair = ChatRequest(
-            messages=[
+        truncated = result.finish_reason == "length"
+        log.info(
+            "structured_output_repair", schema=schema.__name__, error=first_error[:300], truncated=truncated
+        )
+        if truncated:
+            # The answer hit the output limit (reasoning models spend part of it thinking). Feeding the cut
+            # off text back would only be cut off again: ask afresh, concisely, with a bigger budget.
+            messages = [
+                *req.messages,
+                Message(
+                    "user",
+                    "Your previous answer was cut off because it was too long. Reply again with the complete "
+                    "JSON object, written more concisely: shorter descriptions, no repetition.",
+                ),
+            ]
+            budget = min((req.max_tokens or 8_000) * 2, MAX_OUTPUT_TOKENS)
+        else:
+            messages = [
                 *req.messages,
                 Message("assistant", result.content[:20000]),
                 Message(
                     "user",
                     f"That was not valid for the schema: {first_error}. Reply with corrected JSON only.",
                 ),
-            ],
+            ]
+            budget = req.max_tokens or 0
+        repair = ChatRequest(
+            messages=messages,
             model=req.model,
             fallback_models=req.fallback_models,
             temperature=0.0,
-            max_tokens=req.max_tokens,
+            max_tokens=budget or None,
             json_schema=json_schema,
             schema_name=req.schema_name,
         )

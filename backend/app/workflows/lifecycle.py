@@ -131,6 +131,25 @@ class LifecycleState(TypedDict, total=False):
     pr: dict[str, Any] | None
     pr_id: str | None
     ci: str | None
+    next: str
+    after_ci: str
+    # Stages 12-17 (app/workflows/quality.py)
+    dev_iter: int
+    qa: str
+    gate: str | None
+    rework: int
+    review_rounds: int
+    bug_ids: list[str]
+    fix_feedback: str | None
+    fix_out: dict[str, Any] | None
+    code_review: dict[str, Any] | None
+    code_review_artifact_id: str
+    escalation: str | None
+    task_outcome: str | None
+    task_reason: str | None
+    deliverable: dict[str, Any]
+    deliverable_artifact_id: str
+    deploy_doc_artifact_id: str
 
 
 class InvalidAgentOutput(Exception):
@@ -342,6 +361,10 @@ async def srs_approval(state: LifecycleState, runtime: Runtime[WorkflowDeps]) ->
 
     if answer.get("approval_id") != approval_id:
         raise AppError("resume payload does not match the pending approval")
+    if answer.get("decision") == approval_svc.EXPIRED:
+        async with deps.sessionmaker() as s, s.begin():
+            await _block_project(s, project_id, SYSTEM, "srs_approval_expired")
+        return {"decision": "expired", "outcome": "srs_approval_expired"}
     decision = ApprovalDecision(answer["decision"])
     who = Principal(ActorType.USER, str(answer.get("decided_by") or "unknown"))
     if decision == ApprovalDecision.APPROVE:
@@ -563,9 +586,11 @@ def build_lifecycle_graph() -> StateGraph[LifecycleState, WorkflowDeps, Lifecycl
     g.add_edge("op_project", "plan")
     from app.workflows.design import DESIGN_STEPS, add_design_stages, add_halt
     from app.workflows.development import add_development_stages
+    from app.workflows.quality import add_quality_stages
 
     add_design_stages(g, after="plan", done="done")
     dev_steps = add_development_stages(g)
+    qa_steps = add_quality_stages(g)
     g.add_conditional_edges("done", route_after_done, ["repo", END])
-    add_halt(g, [*DESIGN_STEPS, *dev_steps])
+    add_halt(g, [*DESIGN_STEPS, *dev_steps, *qa_steps])
     return g

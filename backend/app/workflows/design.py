@@ -27,7 +27,7 @@ from langgraph.types import interrupt
 
 from app.core.errors import AppError
 from app.domain.enums import ActorType, ApprovalDecision, ApprovalType, ArtifactKind, ProjectStatus
-from app.domain.principal import Principal
+from app.domain.principal import SYSTEM, Principal
 from app.persistence.models import Artifact, Project, WorkflowRun
 from app.services import approvals as approval_svc
 from app.services import delegation
@@ -300,6 +300,10 @@ async def arch_approval(state: LifecycleState, runtime: Runtime[WorkflowDeps]) -
     )
     if answer.get("approval_id") != approval_id:
         raise AppError("resume payload does not match the pending approval")
+    if answer.get("decision") == approval_svc.EXPIRED:
+        async with deps.sessionmaker() as s, s.begin():
+            await _block_project(s, project_id, SYSTEM, "architecture_approval_expired")
+        return {"decision": "expired", "outcome": "architecture_approval_expired"}
     decision = ApprovalDecision(answer["decision"])
     who = Principal(ActorType.USER, str(answer.get("decided_by") or "unknown"))
     if decision == ApprovalDecision.APPROVE:

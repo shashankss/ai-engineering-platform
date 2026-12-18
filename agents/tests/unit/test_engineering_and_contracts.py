@@ -73,6 +73,7 @@ class TestEngineeringSkills:
             SKILL_API,
             "code.implement",
             "tests.write",
+            "code.fix",
             "pr.submit",
         ]
 
@@ -230,7 +231,12 @@ class TestSdkContract:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://eng") as c:
             card = sdk.AgentCard.model_validate((await c.get(CARD_PATH)).json())
             assert [s.id for s in card.skills][:3] == [SKILL_ARCHITECTURE, SKILL_SCHEMA, SKILL_API]
-            assert [s.id for s in card.skills][3:] == ["code.implement", "tests.write", "pr.submit"]
+            assert [s.id for s in card.skills][3:] == [
+                "code.implement",
+                "tests.write",
+                "code.fix",
+                "pr.submit",
+            ]
             assert card.protocol_version == "0.3.0"
             payload = send_payload(push_url="http://cb", blocking=True)
             sdk.SendMessageRequest.model_validate(payload)  # what the orchestrator sends

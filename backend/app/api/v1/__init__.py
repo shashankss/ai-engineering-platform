@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     agents,
+    analytics,
     approvals,
     artifacts,
     auth,
@@ -9,6 +10,7 @@ from app.api.v1 import (
     events,
     health,
     internal,
+    metrics,
     projects,
     tasks,
     webhooks,
@@ -29,5 +31,7 @@ for _r in (
     events.router,
     webhooks.router,
     internal.router,
+    analytics.router,
+    metrics.router,
 ):
     api_router.include_router(_r)

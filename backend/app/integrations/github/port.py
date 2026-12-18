@@ -85,4 +85,25 @@ class SourceControl(Protocol):
 
     async def ci_status(self, full_name: str, sha: str) -> CIResult: ...
 
+    async def missing_permissions(self, full_name: str, branch: str) -> list[str]:
+        """Repository permissions the token lacks for the agents' work (e.g. "contents=read").
+
+        Fine-grained tokens have no introspection endpoint, and the repo's `permissions` field shows the
+        *account's* role, so this probes the read endpoints the platform and the gateway use. Missing write
+        access only shows on the first push."""
+        ...
+
+    async def pull_files(self, full_name: str, number: int) -> list[dict[str, Any]]:
+        """Changed files with their unified diff (`patch`), as GitHub reports them."""
+        ...
+
+    async def failure_details(self, full_name: str, sha: str, limit: int = 8000) -> str:
+        """What failed in CI for a commit: failed check runs, their output summaries and annotations."""
+        ...
+
+    async def merge_pull(self, full_name: str, number: int, sha: str, title: str) -> str:
+        """Squash-merge the PR if its head is still `sha`; returns the merge commit sha. Platform-only: agents
+        have no merge tool, and the workflow merges only after a recorded human code-review approval."""
+        ...
+
     async def aclose(self) -> None: ...

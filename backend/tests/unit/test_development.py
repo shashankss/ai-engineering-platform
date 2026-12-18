@@ -3,18 +3,13 @@ GitHub webhooks, the CI poller, and the tool-call audit API."""
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import uuid
-from dataclasses import dataclass
 from typing import Any
 
-import fakeredis
 import pytest
 from aiep_contracts.development import SKILL_IMPLEMENT, SKILL_PR, SKILL_TESTS
 from aiep_contracts.tooltoken import verify
-from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import SecretStr
 from sqlalchemy import select
 
@@ -34,7 +29,6 @@ from app.persistence.models import (
     A2ATask,
     AgentExecution,
     AuditEvent,
-    PullRequest,
     Task,
     TaskDependency,
     TestRun,
@@ -44,95 +38,17 @@ from app.persistence.models import (
 )
 from app.services import development as dev_svc
 from app.services.webhooks import process_github_webhooks
-from app.workflows.lifecycle import WorkflowDeps
-from app.workflows.runner import WorkflowRunner
-from tests.fakes.agents import Fail, pr_output
+from tests.fakes.agents import Fail
+from tests.fakes.devenv import AUDIT, MCP_SECRET, Dev, check_suite, make_dev
 from tests.fakes.env import Env
-from tests.fakes.github import REPO, FakeGitHub, FakeWorkspaces
+from tests.fakes.github import REPO
 
 pytestmark = pytest.mark.usefixtures("fast_retries")
-MCP_SECRET = "m" * 40
-AUDIT = "audit-token-0123456789abcdef"
-HOOK = "webhook-secret-0123456789abcdef"
-
-
-@dataclass
-class Dev:
-    env: Env
-    github: FakeGitHub
-    workspaces: FakeWorkspaces
-
-    async def project_at_ci(self) -> str:
-        pid = await self.env.create_project()
-        for _ in range(10):
-            await self.env.dispatch()
-            wf = await self.env.workflow(pid)
-            if wf["status"] != "queued":
-                break
-        assert wf["status"] == "interrupted", wf
-        assert wf["pending_interrupt"]["kind"] == "ci", wf
-        return pid
-
-    async def pr(self, pid: str) -> PullRequest:
-        async with self.env.db.sessionmaker() as s:
-            row = await s.scalar(select(PullRequest).order_by(PullRequest.created_at.desc()))
-            assert row is not None
-            return row
-
-    async def webhook(
-        self, event: str, payload: dict[str, Any], *, delivery: str | None = None, secret: str = HOOK
-    ) -> Any:
-        body = json.dumps(payload).encode()
-        sig = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
-        return await self.env.client.post(
-            "/api/v1/webhooks/github",
-            content=body,
-            headers={
-                "X-Hub-Signature-256": sig,
-                "X-GitHub-Event": event,
-                "X-GitHub-Delivery": delivery or str(uuid.uuid4()),
-                "Content-Type": "application/json",
-            },
-        )
-
-
-def check_suite(sha: str, conclusion: str = "success") -> dict[str, Any]:
-    return {
-        "action": "completed",
-        "check_suite": {"id": 77, "head_sha": sha, "status": "completed", "conclusion": conclusion},
-        "repository": {"full_name": REPO},
-    }
 
 
 @pytest.fixture
 def dev(env: Env) -> Dev:
-    s = env.settings
-    s.srs_approval_required = False
-    s.arch_approval_required = False
-    s.development_stage_enabled = True
-    s.mcp_token_secret = SecretStr(MCP_SECRET)
-    s.mcp_admin_token = SecretStr("admin-token-0123456789abcdef")
-    s.tool_audit_token = SecretStr(AUDIT)
-    s.github_webhook_secret = SecretStr(HOOK)
-    s.github_default_repo = REPO
-    gh, ws = FakeGitHub(), FakeWorkspaces()
-
-    def open_pr(r: Any) -> dict[str, Any]:  # what the gateway does on GitHub for pr.submit
-        pr = gh.open_pr(REPO, r.inputs["tools"]["branch"], "a" * 40)
-        return pr_output(r, number=pr.number, sha=pr.head_sha).model_dump(mode="json")
-
-    env.agents.handlers[SKILL_PR] = open_pr
-    deps = WorkflowDeps(
-        sessionmaker=env.db.sessionmaker,
-        agents=env.agents,
-        store=env.store,
-        settings=s,
-        github=gh,
-        workspaces=ws,
-    )
-    env.runner = WorkflowRunner(deps, InMemorySaver(), fakeredis.FakeAsyncRedis())
-    env.client._transport.app.state.github = gh  # type: ignore[attr-defined]
-    return Dev(env, gh, ws)
+    return make_dev(env, qa=False)  # Phase 5 ending; Phase 6 (test_quality.py) turns QA on
 
 
 # --------------------------------------------------------------------------- the whole stage
@@ -279,6 +195,13 @@ async def test_repository_link_is_validated(dev: Dev, viewer_headers: dict[str, 
         400,
         422,
     )
+    # a fine-grained token whose account can push, but which was not given repository access
+    dev.github.missing = ["contents=read", "pull_requests=read"]
+    weak = await e.client.put(put, headers=e.admin, json={"full_name": REPO})
+    assert weak.status_code == 400
+    assert "missing repository permissions" in weak.text
+    assert "contents=read, pull_requests=read" in weak.text
+    dev.github.missing = []
     ok = await e.client.put(put, headers=e.admin, json={"full_name": REPO, "default_branch": "develop"})
     assert ok.json()["default_branch"] == "develop"
     assert (await e.client.get(put, headers=viewer_headers)).json()["full_name"] == REPO

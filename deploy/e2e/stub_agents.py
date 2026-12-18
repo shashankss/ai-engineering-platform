@@ -17,6 +17,8 @@ needs the tools network to reach the MCP gateway):
       python /srv/stub_agents.py $role
   done
   docker network connect --alias engineering-agent aiep_tools aiep-stub-engineering   # reach the MCP gateway
+  # While the stubs run, restart platform services with --no-deps (`up -d --no-deps api worker`): the worker
+  # depends on the agents, so a plain `up` starts the real agents again and both answer under one alias.
   # afterwards: docker stop aiep-stub-supervisor aiep-stub-engineering; docker compose ... up -d supervisor-agent engineering-agent
 """
 
@@ -140,8 +142,25 @@ ANSWERS = {
         "findings": [{"severity": "low", "area": "api", "description": "No pagination on GET /tasks", "suggestion": "Add cursor pagination"}],
         "requirement_coverage": {"FR-1": "covered", "FR-2": "covered", "FR-3": "covered", "NFR-1": "partial"},
     },
+    "CodeReview": {
+        "verdict": "approve",
+        "summary": "Small, focused change with tests for the acceptance criteria.",
+        "findings": [{"severity": "low", "area": "maintainability", "description": "Add a module docstring example", "suggestion": "Optional"}],
+        "acceptance_coverage": {"AC-1": "covered"},
+    },
+    "DeliverableReport": {
+        "verdict": "ready",
+        "summary": "The delivered tasks cover the must requirements of the SRS.",
+        "requirement_coverage": {"FR-1": "covered", "FR-2": "covered", "FR-3": "covered", "NFR-1": "partial"},
+        "gaps": [],
+        "release_notes": "## Release 1\n- Delivered by the AIEP live check",
+    },
 }
 DELAY = float(os.environ.get("STUB_DELAY_SECONDS") or 0)
+# Phase 6 rework check: the first implementation has a bug, so CI fails and code.fix has to repair it.
+BUGGY_FIRST = os.environ.get("STUB_BUGGY_FIRST", "").lower() in ("1", "true", "yes")
+GOOD = '"""Generated for the AIEP live check."""\n\n\ndef add(a: int, b: int) -> int:\n    """Return the sum of a and b."""\n    return a + b\n'
+BUGGY = GOOD.replace("return a + b", "return a - b  # deliberate bug: the rework loop must catch and fix it")
 
 
 def _module(request: ChatRequest) -> str:
@@ -156,13 +175,21 @@ def _tool_script(request: ChatRequest) -> list[tuple[str, dict]] | str:
     """The next scripted step: tool calls, or the final summary once every step has run."""
     turns = sum(1 for m in request.messages if m.role == "assistant")
     mod = _module(request)
-    implementing = "Implement this task" in request.messages[1].content
-    if implementing:
+    prompt = request.messages[1].content
+    if "Implement this task" in prompt:
         steps = [
             [("list_dir", {"path": "."})],
-            [("write_file", {"path": f"{mod}.py", "content": f'"""Generated for the AIEP live check."""\n\n\ndef add(a: int, b: int) -> int:\n    """Return the sum of a and b."""\n    return a + b\n'})],
+            [("write_file", {"path": f"{mod}.py", "content": BUGGY if BUGGY_FIRST else GOOD})],
         ]
         done = f"Added {mod}.py with add(a, b)."
+    elif "Fix the problems reported" in prompt:
+        steps = [
+            [("read_file", {"path": f"{mod}.py"})],
+            [("write_file", {"path": f"{mod}.py", "content": GOOD})],
+            [("run_command", {"argv": ["pip", "install", "--user", "--quiet", "pytest"], "timeout_seconds": 300})],
+            [("run_command", {"argv": ["python", "-m", "pytest", "-q"], "timeout_seconds": 120})],
+        ]
+        done = f"add() subtracted instead of adding; fixed {mod}.py and pytest passes."
     else:
         steps = [
             [("write_file", {"path": f"tests/test_{mod}.py", "content": f"from {mod} import add\n\n\ndef test_add() -> None:\n    assert add(2, 3) == 5\n\n\ndef test_add_negative() -> None:\n    assert add(-1, 1) == 0\n"})],
