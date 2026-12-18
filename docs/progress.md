@@ -417,3 +417,4 @@ Install Docker Desktop (WSL2 backend), confirm the open decisions, then start Ph
 1. Owner: review and sign `docs/operations/security-checklist.md` (Phase 7 exit criterion).
 2. Owner decisions still open: single team vs multi-tenant (decision 4), production host and domain for TLS.
 3. Re-run the live free-model agent tests (stopped earlier for memory).
+4. ~~Merge~~: PR #7 merged 2026-12-19, CI green on all 11 jobs (incl. dependency audits).

@@ -167,5 +167,5 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
 
 ### Where to pick up next
 1. **Owner:** sign `docs/operations/security-checklist.md`; decide single team vs multi-tenant; choose the production host/domain.
-2. Open a PR for `phase-7/production` when the owner asks.
+2. ~~Open a PR for `phase-7/production`~~ Done: PR #7 merged into `main` (CI green on all 11 jobs; the first run caught a missing `pyjwt[crypto]` dependency, fixed); branch deleted.
 3. Re-run the live free-model agent tests.
