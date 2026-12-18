@@ -57,7 +57,7 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
 - Free models: OpenRouter has no free OpenAI or Claude models. Chose GLM 5.3 (Supervisor) and Nemotron 3 Ultra (engineering), with fallbacks. See decisions.md.
 - Built Phase 3 step 1 (LLM gateway + budget/cost accounting): 116 passed. Live OpenRouter test waits on the owner's key.
 
-### Where to pick up next (Phase 3)
+### (Superseded) Where to pick up next (Phase 3)
 1. If `OPENROUTER_API_KEY` is in `.env`: `cd backend && OPENROUTER_TEST_API_KEY=<key> .venv/Scripts/python -m pytest -m integration -k openrouter -s`.
 2. Continue Phase 3 steps 2–5 (implementation-plan.md).
 
@@ -73,3 +73,44 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
 1. On a machine with Docker: `cp .env.example .env` (set secrets), `make up`, `make smoke`, then run the PG integration tests (see README).
 2. Open a PR `phase-1/foundation → main` and let CI (with PostgreSQL) go green. Merge.
 3. Answer the pending decisions, then start **Phase 2: OpenProject integration**.
+
+---
+
+## Session 2 — 2026-12-18 (home machine, Windows 11)
+
+### 1. Owner: "Resume from the office laptop" (read context, check environment, set up, run tests, create .env, start the stack, continue Phase 3 on free models)
+- Environment:
+  - Python 3.14.7 via `py` (no `python` on PATH), Node 24.14 / npm 11.9.
+  - Docker Desktop 29.2.1 (CLI on PATH; the daemon was started by Claude). Ports 80/8080/8081 were free; `HTTP_PORT=8080` kept.
+- **Smart App Control is on** and blocks freshly downloaded unsigned native modules. Workarounds that leave the policy alone:
+  - pure-Python SQLAlchemy (`--no-binary sqlalchemy`, `DISABLE_SQLALCHEMY_CEXT=1`);
+  - the pure mypy wheel;
+  - rolldown's WASI binding (`npm i --no-save --force @rolldown/binding-wasm32-wasi@<rolldown version>`, then `NAPI_RS_FORCE_WASI=1` for vitest/vite);
+  - psycopg/libpq tests in a Linux container. Details in decisions.md.
+- Checkout healthy (backend 116/4, frontend 3). `.env` created with fresh secrets (not printed); `OPENROUTER_API_KEY` left empty.
+- Stack up; OpenProject healthy in ~90 s; `bootstrap.sh` (needs `python` on PATH: prefix `PATH="$PWD/backend/.venv/Scripts:$PATH"`), smoke, two-way e2e and the live OpenProject test all passed.
+- No OpenRouter key in `.env`, so the live OpenRouter test was not run.
+
+### 2. Phase 3 steps 2–5 (branch `phase-3/supervisor`, commit `d746197`, pushed)
+- New `contracts/` and `agents/` packages; the OpenRouter gateway moved to agents.
+- A2A server/client, Supervisor skills with versioned prompts, LangGraph lifecycle v1 with the PostgreSQL checkpointer.
+- Approvals, agents, executions and artifacts APIs; Approval Center, Agent Control Center v1, SRS/plan viewers.
+- Live-verified with a scripted-LLM Supervisor, including a worker restart while waiting for approval. Details: progress.md → Phase 3.
+
+### 3. Owner (mid-session): "Run the next phase once this one is completed, don't wait for my approval"
+- Phase 4 built on stacked branch `phase-4/engineering`:
+  - async A2A (push callbacks, reconciler, circuit breaker);
+  - Engineering Agent;
+  - Supervisor `architecture.validate`;
+  - graph stages 5–7;
+  - architecture viewer and Execution History UI.
+- Live-verified with scripted-LLM agents, including a **worker restart while the Engineering Agent was working**. Details: progress.md → Phase 4.
+- Not done: no PRs were opened (not requested). Both branches are pushed: `phase-3/supervisor` → `phase-4/engineering` (stacked).
+
+### Where to pick up next
+1. **Owner**: put the free OpenRouter key in `.env` (`OPENROUTER_API_KEY`), enable free endpoints at openrouter.ai/settings/privacy, then `docker compose -f deploy/docker-compose.yml --env-file .env up -d supervisor-agent engineering-agent` and run:
+   - `cd agents && OPENROUTER_TEST_API_KEY=<key> .venv/Scripts/python -m pytest -m integration -s`
+   - `python deploy/e2e/phase3_lifecycle.py .env` and `python deploy/e2e/phase4_architecture.py .env` (real agents; free models can take minutes per call).
+2. Decide whether to open PRs for `phase-3/supervisor` and `phase-4/engineering` (stacked), as was done for phases 1–2.
+3. **Phase 5 is blocked on the GitHub decision** (decisions.md → Pending #2): GitHub App or fine-grained PAT, which account/org, and a dedicated test repo.
+4. On a new machine: `pip install -e ../contracts -e ".[dev]"` in both `backend/` and `agents/` venvs. With Smart App Control on, see the workarounds above.

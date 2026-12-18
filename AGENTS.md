@@ -20,7 +20,7 @@ backend/            FastAPI app, domain, persistence, integrations, workflows (L
 contracts/          aiep_contracts: shared wire contracts (A2A subset, skill payloads, SRS/WorkPlan). Pure Pydantic
 agents/aiep_agents/common/      BaseAgent, A2A server wrapper, Agent Card, LLM gateway (OpenRouter), metering, prompts
 agents/aiep_agents/supervisor/  Supervisor agent (prompts/<skill>/<version>.md, golden-file tested)
-agents/aiep_agents/engineering/ Engineering Agent (MCP client), Phase 4
+agents/aiep_agents/engineering/ Engineering Agent: architecture/schema/API design (Phase 4); MCP tools in Phase 5
 mcp/                Scoped MCP tool servers (fs, terminal, github) + policy gate
 sandbox/            Sandbox runner image + API
 frontend/           React + TS + Vite command center

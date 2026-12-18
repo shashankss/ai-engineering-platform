@@ -116,6 +116,7 @@ class ArtifactKind(StrEnum):
     ANALYSIS = "analysis"
     SRS = "srs"
     PLAN = "plan"
+    REVIEW = "review"
     ARCHITECTURE = "architecture"
     SCHEMA = "schema"
     API_SPEC = "api_spec"

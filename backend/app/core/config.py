@@ -62,6 +62,15 @@ class Settings(BaseSettings):
     srs_max_revisions: int = 3  # change requests before the workflow escalates
     workflow_stale_after_seconds: int = 1800  # a "running" run with no live lock after this is re-queued
 
+    # Async A2A delegation (Phase 4): agents POST results to {PLATFORM_INTERNAL_URL}/api/v1/internal/a2a/...
+    platform_internal_url: str = "http://api:8000"
+    a2a_reconcile_after_seconds: int = 30
+    circuit_breaker_threshold: int = 5
+    circuit_breaker_cooldown_seconds: int = 60
+    arch_approval_required: bool = True  # human architecture approval gate (stage 7)
+    arch_max_auto_revisions: int = 2  # Supervisor "revise" verdicts before going to the human anyway
+    arch_max_revisions: int = 3  # human change requests before the workflow escalates
+
     # Artifact store: a local volume until the S3-compatible store is chosen (decisions.md).
     artifacts_dir: str = "./.artifacts"
 

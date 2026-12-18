@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from typing import Protocol
 
-from aiep_contracts.a2a import AgentCard, Task
+from aiep_contracts.a2a import AgentCard, PushNotificationConfig, Task
 from aiep_contracts.skills import SkillRequest
 
 
@@ -17,22 +16,22 @@ class AgentClientError(Exception):
         self.retryable = retryable
 
 
-@dataclass(frozen=True)
-class SentMessage:
-    """What we sent, for the a2a_messages audit (no bodies, just a summary)."""
-
-    message_id: str
-    summary: dict[str, object] = field(default_factory=dict)
-
-
 class AgentClient(Protocol):
     async def fetch_card(self, base_url: str) -> AgentCard: ...
 
     async def send(
-        self, agent_url: str, request: SkillRequest, *, message_id: str, instruction: str = ""
+        self,
+        agent_url: str,
+        request: SkillRequest,
+        *,
+        message_id: str,
+        instruction: str = "",
+        blocking: bool = True,
+        push: PushNotificationConfig | None = None,
     ) -> Task:
-        """`message/send` (blocking). Returns the task in a terminal state. Re-sending the same message_id
-        returns the same task (agents deduplicate), so a retry after a lost response is safe."""
+        """`message/send`. Blocking returns the task in a terminal state; non-blocking returns it submitted or
+        working, and the agent POSTs the terminal task to `push.url`. Re-sending the same message_id returns
+        the same task (agents deduplicate), so a retry after a lost response is safe."""
         ...
 
     async def get_task(self, agent_url: str, task_id: str) -> Task: ...

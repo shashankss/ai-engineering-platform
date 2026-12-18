@@ -71,7 +71,7 @@ export const api = {
   decide: (id: string, decision: ApprovalDecision, comment: string) =>
     request<Approval>(`/approvals/${id}/decision`, { method: "POST", body: JSON.stringify({ decision, comment: comment || null }) }),
   agents: () => request<Agent[]>("/agents"),
-  executions: (params: { project_id?: string; status?: string } = {}) => {
+  executions: (params: { project_id?: string; status?: string; agent?: string } = {}) => {
     const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
     return request<Execution[]>(`/executions?${q}`);
   },

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from aiep_contracts.engineering import SKILL_ARCH_VALIDATE, ArchitectureReview, ValidateInput
 from aiep_contracts.supervisor import (
     SKILL_ANALYZE,
     SKILL_PLAN,
@@ -27,8 +28,8 @@ from aiep_agents.common.llm.port import ChatRequest, LLMGateway, Message
 from aiep_agents.common.prompts import PromptTemplate, load_prompt, untrusted
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
-PROMPT_VERSIONS = {SKILL_ANALYZE: "v1", SKILL_SRS: "v1", SKILL_PLAN: "v1"}
-MAX_TOKENS = {SKILL_ANALYZE: 2_000, SKILL_SRS: 8_000, SKILL_PLAN: 8_000}
+PROMPT_VERSIONS = {SKILL_ANALYZE: "v1", SKILL_SRS: "v1", SKILL_PLAN: "v1", SKILL_ARCH_VALIDATE: "v1"}
+MAX_TOKENS = {SKILL_ANALYZE: 2_000, SKILL_SRS: 8_000, SKILL_PLAN: 8_000, SKILL_ARCH_VALIDATE: 4_000}
 
 
 def _json(model: BaseModel) -> str:
@@ -57,11 +58,22 @@ def render_plan(t: PromptTemplate, i: PlanInput) -> list[Message]:
     return t.render(srs=untrusted("srs", _json(i.srs)))
 
 
+def render_validate(t: PromptTemplate, i: ValidateInput) -> list[Message]:
+    return t.render(
+        srs=untrusted("srs", _json(i.srs)),
+        architecture=untrusted("architecture", _json(i.architecture)),
+        schema_design=untrusted("schema_design", _json(i.schema_design))
+        if i.schema_design
+        else "No data model.",
+        api_design=untrusted("api_design", _json(i.api_design)) if i.api_design else "No API design.",
+    )
+
+
 class SupervisorAgent(BaseAgent):
     name = "supervisor-agent"
     description = (
-        "Analyses requirements, writes the SRS with acceptance criteria, and decomposes it into epics, "
-        "stories and tasks. Has no tool or repository access."
+        "Analyses requirements, writes the SRS with acceptance criteria, decomposes it into epics, stories "
+        "and tasks, and reviews the Engineering Agent's designs. Has no tool or repository access."
     )
     version = "0.1.0"
 
@@ -99,6 +111,16 @@ class SupervisorAgent(BaseAgent):
                 tags=["planning"],
             )
         )
+        self.register(
+            SkillSpec(
+                SKILL_ARCH_VALIDATE,
+                "Validate architecture",
+                "Review an architecture, data model and API against the SRS; accept or ask for revisions.",
+                ValidateInput,
+                self._validate,
+                tags=["review", "architecture"],
+            )
+        )
 
     async def _ask[T: BaseModel](
         self, ctx: SkillContext, skill: str, messages: list[Message], schema: type[T]
@@ -123,3 +145,11 @@ class SupervisorAgent(BaseAgent):
 
     async def _plan(self, ctx: SkillContext, i: PlanInput) -> SkillOutput:
         return await self._ask(ctx, SKILL_PLAN, render_plan(self.prompts[SKILL_PLAN], i), WorkPlan)
+
+    async def _validate(self, ctx: SkillContext, i: ValidateInput) -> SkillOutput:
+        return await self._ask(
+            ctx,
+            SKILL_ARCH_VALIDATE,
+            render_validate(self.prompts[SKILL_ARCH_VALIDATE], i),
+            ArchitectureReview,
+        )

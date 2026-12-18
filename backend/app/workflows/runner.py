@@ -21,7 +21,8 @@ from app.domain.enums import WorkflowStatus
 from app.domain.principal import SYSTEM
 from app.events.outbox import record_event
 from app.persistence.base import utcnow
-from app.persistence.models import WorkflowRun
+from app.persistence.models import A2ATask, WorkflowRun
+from app.services.delegation import TERMINAL
 from app.workflows.lifecycle import WorkflowDeps, build_lifecycle_graph
 
 log = structlog.get_logger(__name__)
@@ -121,6 +122,12 @@ class WorkflowRunner:
                 run.outcome = outcome
             if status in (WorkflowStatus.COMPLETED, WorkflowStatus.FAILED):
                 run.finished_at = utcnow()
+            if status == WorkflowStatus.INTERRUPTED and pending and pending.get("kind") == "a2a":
+                # The agent may have called back before we got here: don't wait for a callback that came.
+                a2a = await s.get(A2ATask, uuid.UUID(str(pending["a2a_task_id"])))
+                if a2a is not None and a2a.state in TERMINAL:
+                    run.status = WorkflowStatus.QUEUED
+                    run.resume_payload = {"a2a_task_id": str(a2a.id), "state": a2a.state.value}
             event = {
                 WorkflowStatus.FAILED: "workflow.failed",
                 WorkflowStatus.INTERRUPTED: "workflow.interrupted",

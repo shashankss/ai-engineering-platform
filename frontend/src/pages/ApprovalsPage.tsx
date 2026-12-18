@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import type { Approval, ApprovalDecision, Srs } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { Badge } from "../components/Badge";
+import { ArchitectureBundle } from "../components/ArchitectureView";
 import { SrsView } from "../components/SrsView";
 
 /** Approval Center. Agents request approvals; only approvers (people) decide them. */
@@ -48,7 +49,8 @@ function ApprovalDetail({ id }: { id: string }) {
   const { user } = useAuth();
   const qc = useQueryClient();
   const approval = useQuery({ queryKey: ["approvals", "one", id], queryFn: () => api.approval(id) });
-  const srsId = approval.data?.context.srs_artifact_id;
+  const isArch = approval.data?.type === "architecture";
+  const srsId = isArch ? undefined : approval.data?.context.srs_artifact_id;
   const srs = useQuery({
     queryKey: ["artifact", srsId],
     queryFn: () => api.artifactContent<{ srs: Srs }>(srsId ?? ""),
@@ -76,7 +78,12 @@ function ApprovalDetail({ id }: { id: string }) {
         Requested by {a.requested_by} · {new Date(a.created_at).toLocaleString()}
         {typeof a.context.revisions_left === "number" && ` · ${a.context.revisions_left} change requests left`}
       </p>
-      {srs.data ? <SrsView srs={srs.data.srs} /> : srsId && <p className="muted">Loading document…</p>}
+      {isArch ? (
+        <ArchitectureBundle ids={{
+          architecture: a.context.architecture_artifact_id, schema: a.context.schema_artifact_id,
+          api: a.context.api_artifact_id, review: a.context.review_artifact_id,
+        }} />
+      ) : srs.data ? <SrsView srs={srs.data.srs} /> : srsId && <p className="muted">Loading document…</p>}
       {a.status !== "pending" && (
         <p>Decided {a.decided_at && new Date(a.decided_at).toLocaleString()}{a.decision_comment && <>: “{a.decision_comment}”</>}</p>
       )}

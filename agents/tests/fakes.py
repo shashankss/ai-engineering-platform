@@ -4,6 +4,19 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from aiep_contracts.engineering import (
+    ApiDesign,
+    ArchitectureDesign,
+    ArchitectureReview,
+    Component,
+    DecisionRecord,
+    Endpoint,
+    Entity,
+    FieldSpec,
+    Finding,
+    RequirementMapping,
+    SchemaDesign,
+)
 from aiep_contracts.supervisor import (
     SRS,
     AcceptanceCriterion,
@@ -118,4 +131,55 @@ def plan() -> WorkPlan:
                 stories=[PlanStory(ref="S-2.1", title="Assign tasks", acceptance_criteria=["AC-2"])],
             ),
         ],
+    )
+
+
+def architecture() -> ArchitectureDesign:
+    return ArchitectureDesign(
+        overview="A modular monolith with a REST API and PostgreSQL.",
+        style="modular monolith",
+        components=[
+            Component(
+                name="api", responsibility="HTTP API", technology="FastAPI", interfaces=["REST /api/v1"]
+            ),
+            Component(name="db", responsibility="Persistence", technology="PostgreSQL 16"),
+        ],
+        decisions=[
+            DecisionRecord(id="ADR-1", title="Monolith", decision="One service", rationale="Small team")
+        ],
+        requirement_mapping=[RequirementMapping(requirement_id="FR-1", approach="POST /tasks")],
+        diagram_mermaid="flowchart LR\n  api --> db",
+    )
+
+
+def schema_design() -> SchemaDesign:
+    return SchemaDesign(
+        entities=[
+            Entity(
+                name="Task", fields=[FieldSpec(name="id", type="uuid"), FieldSpec(name="title", type="text")]
+            ),
+            Entity(name="User", fields=[FieldSpec(name="id", type="uuid")]),
+        ],
+        indexes=["task(assignee_id)"],
+    )
+
+
+def api_design() -> ApiDesign:
+    return ApiDesign(
+        endpoints=[
+            Endpoint(method="POST", path="/tasks", summary="Create task", requirement_ids=["FR-1"]),
+            Endpoint(method="GET", path="/tasks", summary="List tasks"),
+        ]
+    )
+
+
+def review(verdict: str = "accept") -> ArchitectureReview:
+    findings = [] if verdict == "accept" else [Finding(severity="high", area="api", description="No auth")]
+    return ArchitectureReview.model_validate(
+        {
+            "verdict": verdict,
+            "summary": "Reviewed.",
+            "findings": [f.model_dump() for f in findings],
+            "requirement_coverage": {"FR-1": "covered"},
+        }
     )

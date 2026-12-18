@@ -19,6 +19,7 @@ from aiep_contracts.a2a import (
     Message,
     MessageSendConfiguration,
     MessageSendParams,
+    PushNotificationConfig,
     Task,
     TextPart,
 )
@@ -74,11 +75,20 @@ class A2AHttpClient:
             raise AgentClientError(f"agent card at {base_url} unavailable: {type(exc).__name__}") from exc
 
     async def send(
-        self, agent_url: str, request: SkillRequest, *, message_id: str, instruction: str = ""
+        self,
+        agent_url: str,
+        request: SkillRequest,
+        *,
+        message_id: str,
+        instruction: str = "",
+        blocking: bool = True,
+        push: PushNotificationConfig | None = None,
     ) -> Task:
         params = MessageSendParams(
             message=build_message(request, message_id, instruction),
-            configuration=MessageSendConfiguration(blocking=True, accepted_output_modes=["application/json"]),
+            configuration=MessageSendConfiguration(
+                blocking=blocking, accepted_output_modes=["application/json"], push_notification_config=push
+            ),
         )
         result = await self._call(agent_url, "message/send", params.wire())
         return self._task(result)

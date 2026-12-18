@@ -21,6 +21,7 @@ from app.integrations.openproject.client import OpenProjectClient
 from app.integrations.openproject.mapping import Vocabulary
 from app.integrations.storage.local import LocalArtifactStore
 from app.persistence.db import Database
+from app.services import delegation
 from app.services import workflows as wf_svc
 from app.services.agents import refresh_registry
 from app.services.openproject_sync import OpenProjectSync
@@ -61,6 +62,7 @@ async def startup(ctx: dict[str, Any]) -> None:
         agents=ctx["agents"],
         store=LocalArtifactStore(settings.artifacts_dir),
         settings=settings,
+        redis=ctx["redis_events"],
     )
     ctx["workflows"] = WorkflowRunner(deps, checkpointer, ctx["redis_events"])
     log.info(
@@ -153,6 +155,17 @@ async def run_workflow_job(ctx: dict[str, Any], run_id: str) -> str:
     return await runner.run(uuid.UUID(run_id))
 
 
+async def a2a_reconcile_job(ctx: dict[str, Any]) -> dict[str, int]:
+    """Poll tasks/get for delegations whose push notification never arrived."""
+    settings: Settings = ctx["settings"]
+    counts = await delegation.reconcile(
+        ctx["db"].sessionmaker, ctx["agents"], settings.a2a_reconcile_after_seconds
+    )
+    if counts["completed"] or counts["lost"]:
+        log.info("a2a_reconciled", **counts)
+    return counts
+
+
 async def workflow_recover_job(ctx: dict[str, Any]) -> int:
     """A run left `running` with no live lock (worker crashed, or the job was lost) is re-queued; it resumes
     from its last checkpoint."""
@@ -182,6 +195,7 @@ class WorkerSettings:
         workflow_dispatch_job,
         run_workflow_job,
         workflow_recover_job,
+        a2a_reconcile_job,
     ]
     cron_jobs = [
         # Relay is idempotent and uses SKIP LOCKED; every second keeps SSE latency low.
@@ -198,6 +212,7 @@ class WorkerSettings:
         cron(agent_registry_job, minute=set(range(0, 60, 5)), second={10}, unique=True, run_at_startup=True),
         cron(workflow_dispatch_job, second=set(range(0, 60, 2)), unique=True),
         cron(workflow_recover_job, second={45}, unique=True),
+        cron(a2a_reconcile_job, second={15, 45}, unique=True),
     ]
     on_startup = startup
     on_shutdown = shutdown

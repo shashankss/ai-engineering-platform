@@ -42,6 +42,7 @@ def test_upgrade_matches_models_and_downgrades(tmp_path: Path) -> None:
         assert "'queued'" in ddl["workflow_runs"]
         assert "'changes_requested'" in ddl["approvals"]
         assert "'plan'" in ddl["artifacts"]
+        assert "'review'" in ddl["artifacts"]
     assert set(Base.metadata.tables) <= tables
 
     command.downgrade(cfg, "base")

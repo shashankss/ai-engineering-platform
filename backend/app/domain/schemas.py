@@ -263,6 +263,7 @@ class AgentOut(ORM):
     version: str | None = None
     active_executions: int = 0
     failed_last_24h: int = 0
+    circuit: str = "closed"
 
 
 class ExecutionOut(ORM):
@@ -317,11 +318,6 @@ class A2ATaskOut(ORM):
     messages: list[A2AMessageOut] = []
 
 
-class ExecutionDetail(ExecutionOut):
-    llm_calls: list[LLMCallOut]
-    a2a_tasks: list[A2ATaskOut]
-
-
 class ArtifactOut(ORM):
     id: uuid.UUID
     project_id: uuid.UUID
@@ -332,3 +328,9 @@ class ArtifactOut(ORM):
     size_bytes: int
     content_type: str
     created_at: datetime
+
+
+class ExecutionDetail(ExecutionOut):
+    llm_calls: list[LLMCallOut]
+    a2a_tasks: list[A2ATaskOut]
+    artifacts: list[ArtifactOut] = []

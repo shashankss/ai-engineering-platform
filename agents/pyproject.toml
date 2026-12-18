@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "ruff>=0.8", "mypy>=1.13"]
+dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "ruff>=0.8", "mypy>=1.13", "a2a-sdk>=1.4"]  # a2a-sdk: v0.3 contract tests only
 
 [build-system]
 requires = ["setuptools>=75"]
@@ -24,7 +24,7 @@ build-backend = "setuptools.build_meta"
 include = ["aiep_agents*"]
 
 [tool.setuptools.package-data]
-aiep_agents = ["py.typed", "supervisor/prompts/*/*.md"]
+aiep_agents = ["py.typed", "supervisor/prompts/*/*.md", "engineering/prompts/*/*.md"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

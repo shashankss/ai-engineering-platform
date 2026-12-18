@@ -86,3 +86,11 @@ button.danger { background: var(--bad); }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 14px; margin: 8px 0; } .facts dt { color: var(--muted); } .facts dd { margin: 0; }
 .skills { display: flex; flex-wrap: wrap; gap: 6px; }
 .detail-row td { background: color-mix(in srgb, var(--border) 30%, transparent); }
+
+/* Phase 4: architecture documents, history, circuit */
+.code { background: color-mix(in srgb, var(--border) 40%, transparent); padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; }
+.method { font-weight: 700; } .m-GET { color: var(--ok); } .m-POST { color: var(--accent); } .m-DELETE { color: var(--bad); } .m-PATCH, .m-PUT { color: var(--warn); }
+.verdict-accept, .circuit-closed { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.verdict-revise, .circuit-half_open, .sev-medium { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.circuit-open, .sev-high, .sev-critical { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
+.filters { display: flex; gap: 8px; }

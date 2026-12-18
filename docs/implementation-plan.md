@@ -34,7 +34,7 @@ Each phase ends with: tests run → results logged in `docs/progress.md` → nex
 - **Tests:** gateway unit tests with mocked HTTP. Golden-file tests of prompt rendering. Graph tests with a fake LLM. **Real OpenRouter smoke test** (cheap model, gated by `OPENROUTER_API_KEY`). E2E: requirement → SRS → OpenProject tasks.
 - **Exit:** a real requirement produces an SRS artifact and a work-package tree in OpenProject, and the costs are recorded.
 
-## Phase 4 — A2A + Claude Engineering Agent
+## Phase 4 — A2A + Claude Engineering Agent ✅ (live-verified with scripted LLMs; real free-model run pending the owner's key)
 1. `AgentClient` port + A2A HTTP client (send, stream, get, cancel, push config). Callback endpoint. A2A reconciler.
 2. Engineering agent service: Agent Card, skills `architecture.design`, `schema.design`, `api.design`.
 3. Graph stages 5–7: delegate architecture, Supervisor validation loop (bounded), architecture approval.

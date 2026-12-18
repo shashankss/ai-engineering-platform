@@ -34,8 +34,16 @@ async def save_json_artifact(
     payload: dict[str, Any],
     actor: Principal = SYSTEM,
     extra: dict[str, Any] | None = None,
+    a2a_task_id: uuid.UUID | None = None,
 ) -> Artifact:
-    """Write the JSON to the store, then add the metadata row and event to the caller's transaction."""
+    """Write the JSON to the store, then add the metadata row and event to the caller's transaction.
+    With `a2a_task_id`, idempotent: the artifact already saved for that agent task is returned."""
+    if a2a_task_id is not None:
+        existing = await session.scalar(
+            select(Artifact).where(Artifact.a2a_task_id == a2a_task_id, Artifact.kind == kind)
+        )
+        if existing is not None:
+            return existing
     version = await next_version(session, project_id, kind)
     artifact_id = uuid.uuid4()
     data = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True).encode()
@@ -47,6 +55,7 @@ async def save_json_artifact(
     row = Artifact(
         id=artifact_id,
         project_id=project_id,
+        a2a_task_id=a2a_task_id,
         kind=kind,
         name=name,
         version=version,

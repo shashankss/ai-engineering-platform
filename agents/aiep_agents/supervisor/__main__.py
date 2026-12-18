@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-import uvicorn
+from aiep_agents.common.config import AgentSettings
+from aiep_agents.common.llm.port import LLMGateway
+from aiep_agents.common.service import serve
+from aiep_agents.supervisor.agent import SupervisorAgent
 
-from aiep_agents.supervisor.app import create_app
 
-
-def main() -> None:
-    from aiep_agents.common.config import AgentSettings
-
-    settings = AgentSettings()
-    uvicorn.run(create_app(settings), host=settings.host, port=settings.port, log_config=None)
+def make_agent(gateway: LLMGateway, settings: AgentSettings) -> SupervisorAgent:
+    return SupervisorAgent(
+        gateway, model=settings.supervisor_model, fallback_models=settings.supervisor_fallbacks
+    )
 
 
 if __name__ == "__main__":
-    main()
+    serve("supervisor-agent", make_agent)

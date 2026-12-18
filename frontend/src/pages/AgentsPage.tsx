@@ -19,7 +19,10 @@ export function AgentsPage() {
           <div key={a.id} className="card agent">
             <div className="page-head">
               <h2>{a.name} <small className="muted">{a.role} · v{a.version}</small></h2>
-              <Badge value={a.enabled ? "enabled" : "disabled"} />
+              <span>
+                <Badge value={a.enabled ? "enabled" : "disabled"} />{" "}
+                <span className={`badge circuit-${a.circuit}`} title="Circuit breaker">circuit {a.circuit.replace("_", " ")}</span>
+              </span>
             </div>
             <p className="small">{a.description}</p>
             <dl className="facts">
@@ -57,7 +60,7 @@ function duration(e: Execution): string {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
-function ExecutionRow({ e, open, onToggle }: { e: Execution; open: boolean; onToggle: () => void }) {
+export function ExecutionRow({ e, open, onToggle }: { e: Execution; open: boolean; onToggle: () => void }) {
   const detail = useQuery({ queryKey: ["executions", e.id], queryFn: () => api.execution(e.id), enabled: open });
   return (
     <>
@@ -82,6 +85,14 @@ function ExecutionRow({ e, open, onToggle }: { e: Execution; open: boolean; onTo
                 <ul>{detail.data.llm_calls.map((c) => (
                   <li key={c.id}><code>{c.model}</code> {c.provider && `via ${c.provider}`} · {c.prompt_tokens}+{c.completion_tokens} tokens · ${c.cost_usd ?? "?"} · {c.latency_ms} ms · {c.status}</li>
                 ))}</ul>
+                {detail.data.artifacts.length > 0 && (
+                  <>
+                    <h4>Artifacts</h4>
+                    <ul>{detail.data.artifacts.map((a) => (
+                      <li key={a.id}><code>{a.kind}</code> {a.name} · {a.size_bytes} bytes · <code className="small">{a.sha256.slice(0, 12)}</code></li>
+                    ))}</ul>
+                  </>
+                )}
                 <h4>A2A</h4>
                 <ul>{detail.data.a2a_tasks.map((t) => (
                   <li key={t.id}>task <code>{t.remote_task_id.slice(0, 13)}</code> at {t.agent_url} · {t.state}

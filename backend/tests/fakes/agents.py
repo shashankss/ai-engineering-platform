@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
@@ -13,10 +14,25 @@ from aiep_contracts.a2a import (
     Artifact,
     DataPart,
     Message,
+    PushNotificationConfig,
     Task,
     TaskState,
     TaskStatus,
     TextPart,
+)
+from aiep_contracts.engineering import (
+    SKILL_API,
+    SKILL_ARCH_VALIDATE,
+    SKILL_ARCHITECTURE,
+    SKILL_SCHEMA,
+    ApiDesign,
+    ArchitectureDesign,
+    ArchitectureReview,
+    Component,
+    Endpoint,
+    Entity,
+    FieldSpec,
+    SchemaDesign,
 )
 from aiep_contracts.skills import (
     SKILL_FAILURE_KEY,
@@ -43,6 +59,7 @@ from aiep_contracts.supervisor import (
 from app.integrations.a2a.port import AgentClientError
 
 SUPERVISOR_URL = "http://supervisor-agent:8080"
+ENGINEERING_URL = "http://engineering-agent:8080"
 FREE = "z-ai/glm-5.3:free"
 
 
@@ -121,6 +138,36 @@ def work_plan() -> WorkPlan:
     )
 
 
+def architecture(overview: str = "Modular monolith: FastAPI + PostgreSQL.") -> ArchitectureDesign:
+    return ArchitectureDesign(
+        overview=overview,
+        components=[Component(name="api", responsibility="HTTP API", technology="FastAPI")],
+        diagram_mermaid="flowchart LR\n  web --> api",
+    )
+
+
+def schema_design() -> SchemaDesign:
+    return SchemaDesign(entities=[Entity(name="Task", fields=[FieldSpec(name="id", type="uuid")])])
+
+
+def api_design() -> ApiDesign:
+    return ApiDesign(
+        endpoints=[Endpoint(method="POST", path="/tasks", summary="Create", requirement_ids=["FR-1"])]
+    )
+
+
+def review(verdict: str = "accept") -> ArchitectureReview:
+    findings = [] if verdict == "accept" else [{"severity": "high", "area": "api", "description": "No auth"}]
+    return ArchitectureReview.model_validate(
+        {
+            "verdict": verdict,
+            "summary": "Reviewed.",
+            "findings": findings,
+            "requirement_coverage": {"FR-1": "covered"},
+        }
+    )
+
+
 Handler = Callable[[SkillRequest], dict[str, Any]]
 
 
@@ -130,20 +177,51 @@ def supervisor_card(url: str = SUPERVISOR_URL) -> AgentCard:
         description="Fake Supervisor",
         url=url + "/a2a",
         version="0.1.0",
-        skills=[AgentSkill(id=s, name=s) for s in (SKILL_ANALYZE, SKILL_SRS, SKILL_PLAN)],
+        skills=[
+            AgentSkill(id=s, name=s) for s in (SKILL_ANALYZE, SKILL_SRS, SKILL_PLAN, SKILL_ARCH_VALIDATE)
+        ],
     )
+
+
+def engineering_card(url: str = ENGINEERING_URL) -> AgentCard:
+    return AgentCard(
+        name="engineering-agent",
+        description="Fake Engineering",
+        url=url + "/a2a",
+        version="0.1.0",
+        skills=[AgentSkill(id=s, name=s) for s in (SKILL_ARCHITECTURE, SKILL_SCHEMA, SKILL_API)],
+    )
+
+
+@dataclass
+class Pending:
+    task_id: str
+    request: SkillRequest
+    push: PushNotificationConfig | None
 
 
 class FakeAgentClient:
     def __init__(self) -> None:
-        self.cards: dict[str, AgentCard] = {SUPERVISOR_URL: supervisor_card()}
+        self.cards: dict[str, AgentCard] = {
+            SUPERVISOR_URL: supervisor_card(),
+            ENGINEERING_URL: engineering_card(),
+        }
         self.handlers: dict[str, Handler] = {
             SKILL_ANALYZE: lambda r: analysis().model_dump(mode="json"),
             SKILL_SRS: lambda r: srs().model_dump(mode="json"),
             SKILL_PLAN: lambda r: work_plan().model_dump(mode="json"),
+            SKILL_ARCHITECTURE: lambda r: architecture().model_dump(mode="json"),
+            SKILL_SCHEMA: lambda r: schema_design().model_dump(mode="json"),
+            SKILL_API: lambda r: api_design().model_dump(mode="json"),
+            SKILL_ARCH_VALIDATE: lambda r: review().model_dump(mode="json"),
         }
         self.requests: list[SkillRequest] = []
+        self.sent_to: list[str] = []
         self.unreachable = False
+        # async_mode: non-blocking sends stay "working" until the test delivers them (push callback).
+        self.async_mode = False
+        self.pending: list[Pending] = []
+        self.forget = False  # tasks/get answers TaskNotFound (agent restarted)
 
     def calls(self, skill: str) -> list[SkillRequest]:
         return [r for r in self.requests if r.skill == skill]
@@ -154,12 +232,28 @@ class FakeAgentClient:
         return self.cards[base_url]
 
     async def send(
-        self, agent_url: str, request: SkillRequest, *, message_id: str, instruction: str = ""
+        self,
+        agent_url: str,
+        request: SkillRequest,
+        *,
+        message_id: str,
+        instruction: str = "",
+        blocking: bool = True,
+        push: PushNotificationConfig | None = None,
     ) -> Task:
         if self.unreachable:
             raise AgentClientError("agent unreachable (ConnectError)")
         self.requests.append(request)
+        self.sent_to.append(agent_url)
         task_id = str(uuid.uuid4())
+        if self.async_mode and not blocking:
+            self.pending.append(Pending(task_id, request, push))
+            return Task(
+                id=task_id, context_id=str(request.project_id), status=TaskStatus(state=TaskState.WORKING)
+            )
+        return self.result(task_id, request)
+
+    def result(self, task_id: str, request: SkillRequest) -> Task:
         try:
             output = self.handlers[request.skill](request)
         except Fail as f:
@@ -193,7 +287,22 @@ class FakeAgentClient:
         )
 
     async def get_task(self, agent_url: str, task_id: str) -> Task:
-        raise AgentClientError("not supported by the fake", retryable=False)
+        if self.forget:
+            raise AgentClientError("tasks/get failed: Task not found (-32001)", retryable=False)
+        for p in self.pending:
+            if p.task_id == task_id:
+                return Task(
+                    id=task_id,
+                    context_id=str(p.request.project_id),
+                    status=TaskStatus(state=TaskState.WORKING),
+                )
+        raise AgentClientError("tasks/get failed: Task not found (-32001)", retryable=False)
+
+    def finish(self, task_id: str) -> Task:
+        """What the agent would report once done (removes it from pending)."""
+        p = next(p for p in self.pending if p.task_id == task_id)
+        self.pending.remove(p)
+        return self.result(task_id, p.request)
 
     async def aclose(self) -> None:
         return None

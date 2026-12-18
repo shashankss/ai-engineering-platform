@@ -29,7 +29,7 @@ from app.workflows.checkpoint import open_checkpointer
 from app.workflows.lifecycle import WorkflowDeps
 from app.workflows.runner import WorkflowRunner
 from tests.conftest import postgres_url
-from tests.fakes.agents import SUPERVISOR_URL, FakeAgentClient
+from tests.fakes.agents import ENGINEERING_URL, SUPERVISOR_URL, FakeAgentClient
 from tests.unit.test_migrations import alembic_config
 
 pytestmark = [
@@ -59,13 +59,14 @@ async def test_interrupted_run_survives_worker_restart(migrated: str) -> None:
     db = Database(migrated)
     settings = Settings(environment="test", database_url=migrated, _env_file=None)  # type: ignore[call-arg]
     settings.jwt_secret = SecretStr("x" * 40)
+    settings.arch_approval_required = False  # this test covers the SRS gate; stages 5-7 run straight through
     agents = FakeAgentClient()
     store = MemoryArtifactStore()
     redis = fakeredis.FakeAsyncRedis()
     try:
         async with db.engine.begin() as conn:
             await conn.execute(text("DROP SCHEMA IF EXISTS lg CASCADE"))
-        await refresh_registry(db.sessionmaker, agents, [SUPERVISOR_URL])
+        await refresh_registry(db.sessionmaker, agents, [SUPERVISOR_URL, ENGINEERING_URL])
         async with db.sessionmaker() as s:
             owner = User(email="owner@example.com", display_name="o", role=UserRole.ADMIN)
             s.add(owner)
@@ -93,7 +94,7 @@ async def test_interrupted_run_survives_worker_restart(migrated: str) -> None:
         async with db.sessionmaker() as s:
             run = await s.scalar(select(WorkflowRun))
             assert run is not None
-            assert (run.status, run.outcome) == (WorkflowStatus.COMPLETED, "planned")
+            assert (run.status, run.outcome) == (WorkflowStatus.COMPLETED, "architecture_approved")
             assert await s.scalar(select(func.count()).select_from(Task)) == 6
             checkpoints = await s.scalar(text("SELECT count(*) FROM lg.checkpoints"))
             assert checkpoints

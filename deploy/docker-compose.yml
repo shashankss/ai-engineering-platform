@@ -75,6 +75,7 @@ services:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
       supervisor-agent: { condition: service_started }
+      engineering-agent: { condition: service_started }
 
   postgres:
     image: postgres:16
@@ -148,14 +149,19 @@ services:
     restart: unless-stopped
     networks: [core]            # no tools network: the supervisor has no tool access
 
-  # ---------------------------------------------------------------- Phase 4-5 (build contexts added then)
-
+  # ---------------------------------------------------------------- Phase 4: Engineering agent (A2A)
   engineering-agent:
-    profiles: [agents, full]
-    build: ../agents
+    build:
+      context: ../agents
+      additional_contexts: { contracts: ../contracts }
     command: ["python", "-m", "aiep_agents.engineering"]
     env_file: ../.env
-    networks: [core, tools]
+    environment:
+      AGENT_PUBLIC_URL: http://engineering-agent:8080
+    restart: unless-stopped
+    networks: [core, tools]     # tools: MCP gateway (Phase 5)
+
+  # ---------------------------------------------------------------- Phase 5 (build contexts added then)
 
   mcp-gateway:
     profiles: [tools, full]
