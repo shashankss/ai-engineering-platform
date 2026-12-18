@@ -28,6 +28,7 @@ from langgraph.types import interrupt
 from app.core.errors import AppError
 from app.domain.enums import ActorType, ApprovalDecision, ApprovalType, ArtifactKind, ProjectStatus
 from app.domain.principal import SYSTEM, Principal
+from app.persistence.base import utcnow
 from app.persistence.models import Artifact, Project, WorkflowRun
 from app.services import approvals as approval_svc
 from app.services import delegation
@@ -92,19 +93,35 @@ def delegated_step(
         await _mark(deps, state, name)
         # A failed task releases its key (collect), so a retry under the same key submits a fresh task.
         key = key_of(state) if key_of else f"{run_id}:{name}:{state.get('arch_revision', 0)}"
-        a2a_id = await delegation.submit(
-            deps.sessionmaker,
-            deps.agents,
-            project_id=project_id,
-            skill=skill,
-            inputs=await inputs(deps, state),
-            workflow_node=name,
-            key=key,
-            callback_base_url=deps.settings.platform_internal_url,
-            breakers=deps.breakers(),
-            task_id=task_of(state) if task_of else None,
-            bind_inputs=await bind(deps, state) if bind else None,
-        )
+        for _ in range(1000):  # each pass that finds the agent full waits for a slot (one interrupt per pass)
+            try:
+                a2a_id = await delegation.submit(
+                    deps.sessionmaker,
+                    deps.agents,
+                    project_id=project_id,
+                    skill=skill,
+                    inputs=await inputs(deps, state),
+                    workflow_node=name,
+                    key=key,
+                    callback_base_url=deps.settings.platform_internal_url,
+                    breakers=deps.breakers(),
+                    task_id=task_of(state) if task_of else None,
+                    bind_inputs=await bind(deps, state) if bind else None,
+                    max_inflight=deps.settings.agent_max_inflight,
+                )
+                break
+            except delegation.AgentBusy as busy:
+                interrupt(
+                    {
+                        "kind": "agent_busy",
+                        "agent": busy.agent,
+                        "skill": skill,
+                        "node": name,
+                        "since": utcnow().isoformat(),
+                    }
+                )
+        else:  # pragma: no cover
+            raise AgentStillRunning(f"{skill}: no free slot on the agent")
         return {"steps": _with_step(state, name, a2a_task_id=str(a2a_id), status="submitted")}
 
     async def wait(state: LifecycleState, runtime: Runtime[WorkflowDeps]) -> LifecycleState:

@@ -196,6 +196,12 @@ async def a2a_reconcile_job(ctx: dict[str, Any]) -> dict[str, int]:
     return counts
 
 
+async def agent_slots_job(ctx: dict[str, Any]) -> int:
+    """Safety net for the per-agent queue: wake runs waiting for an agent that has free slots."""
+    settings: Settings = ctx["settings"]
+    return await delegation.wake_all_free(ctx["db"].sessionmaker, settings.agent_max_inflight)
+
+
 async def workflow_recover_job(ctx: dict[str, Any]) -> int:
     """A run left `running` with no live lock (worker crashed, or the job was lost) is re-queued; it resumes
     from its last checkpoint."""
@@ -269,6 +275,7 @@ class WorkerSettings:
         ci_poll_job,
         approval_expiry_job,
         notify_job,
+        agent_slots_job,
     ]
     cron_jobs = [
         # Relay is idempotent and uses SKIP LOCKED; every second keeps SSE latency low.
@@ -290,6 +297,7 @@ class WorkerSettings:
         cron(ci_poll_job, second=set(range(5, 60, 10)), unique=True),
         cron(approval_expiry_job, second={20}, unique=True),
         cron(notify_job, second=set(range(3, 60, 10)), unique=True),
+        cron(agent_slots_job, second=set(range(7, 60, 15)), unique=True),
     ]
     on_startup = startup
     on_shutdown = shutdown

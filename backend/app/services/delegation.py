@@ -51,6 +51,15 @@ log = structlog.get_logger(__name__)
 TERMINAL = (A2ATaskState.COMPLETED, A2ATaskState.FAILED, A2ATaskState.CANCELED, A2ATaskState.REJECTED)
 CALLBACK_PATH = "/api/v1/internal/a2a/callbacks/{a2a_task_id}"
 BreakerFactory = Callable[[str], CircuitBreaker]
+ACTIVE = (ExecutionStatus.RUNNING, ExecutionStatus.WAITING)
+
+
+class AgentBusy(Exception):
+    """The agent already works on its maximum number of delegated tasks; the step waits for a free slot."""
+
+    def __init__(self, agent: str) -> None:
+        super().__init__(f"{agent} is at its concurrency limit")
+        self.agent = agent
 
 
 def token_hash(token: str) -> str:
@@ -77,6 +86,7 @@ async def submit(
     breakers: BreakerFactory | None = None,
     task_id: uuid.UUID | None = None,
     bind_inputs: Callable[[uuid.UUID], dict[str, Any]] | None = None,
+    max_inflight: int = 0,
 ) -> uuid.UUID:
     """Start the agent task for this workflow step unless one is live for `key`. Returns a2a_tasks.id.
 
@@ -91,6 +101,19 @@ async def submit(
     async with sessionmaker() as s, s.begin():
         remaining = await remaining_budget(s, project_id)  # raises BudgetExceeded
         agent = await resolve_agent(s, skill)
+        if max_inflight > 0:
+            # Serialise the check per agent (row lock), so two workers can't both take the last slot.
+            await s.get(AgentDefinition, agent.id, with_for_update=True)
+            active = int(
+                await s.scalar(
+                    select(func.count())
+                    .select_from(AgentExecution)
+                    .where(AgentExecution.agent_id == agent.id, AgentExecution.status.in_(ACTIVE))
+                )
+                or 0
+            )
+            if active >= max_inflight:
+                raise AgentBusy(agent.name)
         endpoint = a2a_endpoint(agent)
         attempt = 1 + int(
             await s.scalar(
@@ -268,6 +291,9 @@ async def complete(sessionmaker: async_sessionmaker[AsyncSession], a2a_id: uuid.
         )
         row.result = task.wire()
         await _resume_waiting_run(s, row)
+        agent = await s.get(AgentDefinition, ex.agent_id)
+        if agent is not None:
+            await wake_busy(s, agent.name, slots=1)
     log.info("delegation_completed", a2a_task_id=str(a2a_id), state=task.status.state.value)
     return True
 
@@ -291,6 +317,60 @@ async def _resume_waiting_run(s: AsyncSession, row: A2ATask) -> None:
                 project_id=run.project_id,
                 data={"reason": "a2a_task_completed", "a2a_task_id": str(row.id), "state": row.state.value},
             )
+
+
+async def wake_busy(s: AsyncSession, agent: str, *, slots: int) -> int:
+    """Re-queue the runs waiting longest for a free slot on `agent` (first come, first served across
+    projects)."""
+    if slots <= 0:
+        return 0
+    runs = (
+        await s.scalars(
+            select(WorkflowRun).where(WorkflowRun.status == WorkflowStatus.INTERRUPTED).with_for_update()
+        )
+    ).all()
+    waiting = sorted(
+        (
+            r
+            for r in runs
+            if (r.pending_interrupt or {}).get("kind") == "agent_busy"
+            and (r.pending_interrupt or {}).get("agent") == agent
+        ),
+        key=lambda r: str((r.pending_interrupt or {}).get("since") or ""),
+    )
+    for run in waiting[:slots]:
+        run.status = WorkflowStatus.QUEUED
+        run.resume_payload = {"agent_free": agent}
+        record_event(
+            s,
+            event_type="workflow.resumed",
+            actor=SYSTEM,
+            entity_type="workflow_run",
+            entity_id=run.id,
+            project_id=run.project_id,
+            data={"reason": "agent_slot_free", "agent": agent},
+        )
+    return len(waiting[:slots])
+
+
+async def wake_all_free(sessionmaker: async_sessionmaker[AsyncSession], max_inflight: int) -> int:
+    """Safety net (worker cron): wake waiting runs for every agent that has free slots."""
+    if max_inflight <= 0:
+        return 0
+    woken = 0
+    async with sessionmaker() as s, s.begin():
+        agents = (await s.scalars(select(AgentDefinition))).all()
+        for agent in agents:
+            active = int(
+                await s.scalar(
+                    select(func.count())
+                    .select_from(AgentExecution)
+                    .where(AgentExecution.agent_id == agent.id, AgentExecution.status.in_(ACTIVE))
+                )
+                or 0
+            )
+            woken += await wake_busy(s, agent.name, slots=max_inflight - active)
+    return woken
 
 
 async def collect(sessionmaker: async_sessionmaker[AsyncSession], a2a_id: uuid.UUID) -> SkillOutcome | None:

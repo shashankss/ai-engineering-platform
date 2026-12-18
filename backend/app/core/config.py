@@ -83,6 +83,8 @@ class Settings(BaseSettings):
     platform_internal_url: str = "http://api:8000"
     a2a_reconcile_after_seconds: int = 30
     circuit_breaker_threshold: int = 5
+    # Delegated tasks one agent works on at once (0 = no limit); further steps wait in line (fair, FIFO).
+    agent_max_inflight: int = 4
     circuit_breaker_cooldown_seconds: int = 60
     arch_approval_required: bool = True  # human architecture approval gate (stage 7)
     arch_max_auto_revisions: int = 2  # Supervisor "revise" verdicts before going to the human anyway
