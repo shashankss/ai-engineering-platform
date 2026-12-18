@@ -22,7 +22,8 @@ with httpx.Client(timeout=30) as c:
     tok = c.post(f"{P}/auth/login", json={"email": env["BOOTSTRAP_ADMIN_EMAIL"], "password": env["BOOTSTRAP_ADMIN_PASSWORD"]}).json()["access_token"]
     h = {"Authorization": f"Bearer {tok}"}
     stamp = int(time.time())
-    pids = [
+    resume = next((x.split("=", 1)[1] for x in sys.argv[2:] if x.startswith("--resume=")), "")
+    pids = resume.split(",") if resume else [  # --resume=pid1,pid2,pid3 watches projects already started
         c.post(f"{P}/projects", headers=h, json={"name": f"Concurrent {stamp}-{i}", "requirement_text": f"Tiny calculator library #{i}: add two integers, with tests."}).json()["id"]
         for i in range(3)
     ]

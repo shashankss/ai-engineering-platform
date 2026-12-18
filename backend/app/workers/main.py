@@ -213,9 +213,12 @@ async def workflow_recover_job(ctx: dict[str, Any]) -> int:
                 session, run_id
             ):
                 requeued += 1
+        orphans = await wf_svc.wake_orphaned(session)
     if requeued:
         log.warning("workflow_runs_requeued", count=requeued)
-    return requeued
+    if orphans:
+        log.warning("workflow_missed_wakeups_repaired", count=len(orphans))
+    return requeued + len(orphans)
 
 
 async def github_webhooks_job(ctx: dict[str, Any]) -> int:

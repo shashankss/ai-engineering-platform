@@ -133,12 +133,8 @@ async def test_sso_login_provisions_a_user_with_the_mapped_role(
     me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert me.status_code == 200
     assert (me.json()["email"], me.json()["role"]) == ("ada@example.com", "approver")
-    assert (
-        idp.verifier_seen is not None
-    )
-    assert (
-        len(idp.verifier_seen) >= 43
-    )
+    assert idp.verifier_seen is not None
+    assert len(idp.verifier_seen) >= 43
     async with db.sessionmaker() as s:
         user = await s.scalar(select(User).where(User.email == "ada@example.com"))
         assert user is not None

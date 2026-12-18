@@ -150,3 +150,45 @@ async def test_waiting_order_is_first_come_first_served(q: Dev) -> None:
         ]
         assert await delegation.wake_busy(s, "engineering-agent", slots=2) == 2
         assert await delegation.wake_busy(s, "supervisor-agent", slots=5) == 0
+
+
+async def test_missed_wakeup_is_repaired(q: Dev) -> None:
+    """Seen live with 3 projects: the agent's result is recorded while the run is still finishing its step, so
+    the completion handler finds no waiting run; then the run records its interrupt. The recovery sweep finds
+    the run waiting for a task that already finished and re-queues it."""
+    import uuid
+
+    from sqlalchemy import update
+
+    from app.domain.enums import WorkflowStatus
+    from app.persistence.models import WorkflowRun
+    from app.services import workflows as wf_svc
+
+    e = q.env
+    pid = await e.create_project()
+    await e.dispatch()
+    w = await e.workflow(pid)
+    assert w["pending_interrupt"]["kind"] == "a2a", w
+    first_skill = w["pending_interrupt"]["skill"]
+    run_id = uuid.UUID(w["id"])
+    async with e.db.sessionmaker() as s, s.begin():  # the run is still finishing its step...
+        await s.execute(
+            update(WorkflowRun).where(WorkflowRun.id == run_id).values(status=WorkflowStatus.RUNNING)
+        )
+    p = e.agents.pending.pop(0)
+    assert await delegation.complete(  # ...when the agent's result is recorded: nobody to wake
+        e.db.sessionmaker,
+        uuid.UUID(w["pending_interrupt"]["a2a_task_id"]),
+        e.agents.result(p.task_id, p.request),
+    )
+    async with e.db.sessionmaker() as s, s.begin():  # then the run records its interrupt (the old race)
+        await s.execute(
+            update(WorkflowRun).where(WorkflowRun.id == run_id).values(status=WorkflowStatus.INTERRUPTED)
+        )
+    async with e.db.sessionmaker() as s, s.begin():
+        assert await wf_svc.wake_orphaned(s) == [run_id]
+    async with e.db.sessionmaker() as s, s.begin():
+        assert await wf_svc.wake_orphaned(s) == []  # once only
+    await e.dispatch()
+    w = await e.workflow(pid)
+    assert w["pending_interrupt"]["skill"] != first_skill  # it moved on to the next step

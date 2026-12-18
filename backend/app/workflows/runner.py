@@ -124,13 +124,16 @@ class WorkflowRunner:
                 run.finished_at = utcnow()
             if status == WorkflowStatus.INTERRUPTED and pending and pending.get("kind") == "a2a":
                 # The agent may have called back before we got here: don't wait for a callback that came.
-                a2a = await s.get(A2ATask, uuid.UUID(str(pending["a2a_task_id"])))
+                # Lock the task row: complete() locks it too, so either it committed first (we see the
+                # terminal state here) or it waits for us and then finds this run interrupted.
+                a2a = await s.get(A2ATask, uuid.UUID(str(pending["a2a_task_id"])), with_for_update=True)
                 if a2a is not None and a2a.state in TERMINAL:
                     run.status = WorkflowStatus.QUEUED
                     run.resume_payload = {"a2a_task_id": str(a2a.id), "state": a2a.state.value}
             if status == WorkflowStatus.INTERRUPTED and pending and pending.get("kind") == "ci":
                 # CI may have finished between the node's check and this interrupt being recorded.
-                pr = await s.get(PullRequest, uuid.UUID(str(pending["pull_request_id"])))
+                pr_id = uuid.UUID(str(pending["pull_request_id"]))
+                pr = await s.get(PullRequest, pr_id, with_for_update=True)
                 if pr is not None and pr.ci_status != CIStatus.PENDING:
                     run.status = WorkflowStatus.QUEUED
                     run.resume_payload = {"pull_request_id": str(pr.id), "ci_status": pr.ci_status.value}
