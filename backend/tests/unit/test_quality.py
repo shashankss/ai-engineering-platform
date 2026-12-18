@@ -559,3 +559,12 @@ async def test_notifications(q: Dev) -> None:
     assert sent[0].startswith("[AIEP] Approval needed (approver): code review for *Team To-do*")
     assert "https://aiep.example/approvals?id=" in sent[0]
     assert await notify_pending(e.db.sessionmaker, redis, url, base, transport=t) == 0  # nothing twice
+
+
+async def test_pull_requests_across_projects(q: Dev, viewer_headers: dict[str, str]) -> None:
+    pid = await q.project_at_ci()
+    rows = (await q.env.client.get("/api/v1/pull-requests", headers=viewer_headers)).json()
+    assert [(r["number"], r["project_name"], r["task_title"], r["project_id"]) for r in rows] == [
+        (1, "Team To-do", "Task schema", pid)
+    ]
+    assert (await q.env.client.get("/api/v1/pull-requests?state=merged", headers=viewer_headers)).json() == []

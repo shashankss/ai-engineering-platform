@@ -19,7 +19,7 @@ from app.domain.schemas import (
     WorkspaceOut,
 )
 from app.integrations.github.port import SourceControl
-from app.persistence.models import GitHubRepository, PullRequest, Task, TestRun, Workspace
+from app.persistence.models import GitHubRepository, Project, PullRequest, Task, TestRun, Workspace
 from app.services import repositories as repo_svc
 from app.services.projects import get_project
 
@@ -88,6 +88,30 @@ async def development(
         workspaces=[WorkspaceOut.model_validate(w) for w in workspaces],
         sandbox_test_runs=[TestRunOut.model_validate(r) for r in sandbox_runs],
     )
+
+
+@router.get("/pull-requests", response_model=list[PullRequestOut])
+async def list_pull_requests(
+    _: ViewerDep, session: SessionDep, state: str | None = None, limit: int = 100
+) -> list[PullRequestOut]:
+    """Agent pull requests across projects (Development Workspace), newest first."""
+    stmt = (
+        select(PullRequest, Task.title, Project.id, Project.name)
+        .outerjoin(Task, Task.id == PullRequest.task_id)
+        .join(GitHubRepository, GitHubRepository.id == PullRequest.repository_id)
+        .join(Project, Project.id == GitHubRepository.project_id)
+        .order_by(PullRequest.created_at.desc())
+        .limit(max(1, min(limit, 200)))
+    )
+    if state:
+        stmt = stmt.where(PullRequest.state == state)
+    rows = (await session.execute(stmt)).all()
+    return [
+        PullRequestOut.model_validate(pr).model_copy(
+            update={"task_title": title, "project_id": pid, "project_name": name}
+        )
+        for pr, title, pid, name in rows
+    ]
 
 
 @router.get("/projects/{project_id}/repository", response_model=RepositoryOut)

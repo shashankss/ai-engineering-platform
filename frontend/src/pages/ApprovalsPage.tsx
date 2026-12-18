@@ -6,6 +6,7 @@ import type { Approval, ApprovalDecision, Srs } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { Badge } from "../components/Badge";
 import { ArchitectureBundle } from "../components/ArchitectureView";
+import { GOVERNANCE_TYPES, GovernanceView, requiredRole } from "../components/GovernanceView";
 import { SrsView } from "../components/SrsView";
 
 /** Approval Center. Agents request approvals; only approvers (people) decide them. */
@@ -50,7 +51,8 @@ function ApprovalDetail({ id }: { id: string }) {
   const qc = useQueryClient();
   const approval = useQuery({ queryKey: ["approvals", "one", id], queryFn: () => api.approval(id) });
   const isArch = approval.data?.type === "architecture";
-  const srsId = isArch ? undefined : approval.data?.context.srs_artifact_id;
+  const isGovernance = GOVERNANCE_TYPES.has(approval.data?.type ?? "");
+  const srsId = isArch || isGovernance ? undefined : approval.data?.context.srs_artifact_id;
   const srs = useQuery({
     queryKey: ["artifact", srsId],
     queryFn: () => api.artifactContent<{ srs: Srs }>(srsId ?? ""),
@@ -67,7 +69,8 @@ function ApprovalDetail({ id }: { id: string }) {
   });
   if (approval.isLoading || !approval.data) return <section className="card"><p>Loading…</p></section>;
   const a: Approval = approval.data;
-  const canDecide = a.status === "pending" && (user?.role === "approver" || user?.role === "admin");
+  const needed = requiredRole(a.type);
+  const canDecide = a.status === "pending" && (user?.role === "admin" || (needed === "approver" && user?.role === "approver"));
   return (
     <section className="card detail" aria-label="Approval detail">
       <div className="page-head">
@@ -77,8 +80,9 @@ function ApprovalDetail({ id }: { id: string }) {
       <p className="muted small">
         Requested by {a.requested_by} · {new Date(a.created_at).toLocaleString()}
         {typeof a.context.revisions_left === "number" && ` · ${a.context.revisions_left} change requests left`}
+        {a.due_at && a.status === "pending" && ` · expires ${new Date(a.due_at).toLocaleString()}`}
       </p>
-      {isArch ? (
+      {isGovernance ? <GovernanceView a={a} /> : isArch ? (
         <ArchitectureBundle ids={{
           architecture: a.context.architecture_artifact_id, schema: a.context.schema_artifact_id,
           api: a.context.api_artifact_id, review: a.context.review_artifact_id,
@@ -101,7 +105,9 @@ function ApprovalDetail({ id }: { id: string }) {
           {decide.error && <p className="error">{(decide.error as Error).message}</p>}
         </div>
       )}
-      {a.status === "pending" && !canDecide && <p className="muted">Only approvers can decide.</p>}
+      {a.status === "pending" && !canDecide && (
+        <p className="muted">{needed === "admin" ? "Only an admin can decide this approval." : "Only approvers can decide."}</p>
+      )}
     </section>
   );
 }

@@ -106,3 +106,11 @@ td .badge + .badge, p > .badge + .badge { margin-left: 4px; }
 .tool-calls { list-style: none; padding-left: 0; }
 .tool-calls li { padding: 2px 0; border-bottom: 1px dashed var(--border); }
 .tool-calls li.denied { background: color-mix(in srgb, var(--bad) 6%, transparent); }
+
+/* Phase 6: governance and analytics */
+.cov-covered, .verdict-approve, .verdict-ready { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.cov-partial, .verdict-request_changes { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.cov-missing, .sev-low { background: var(--border); }
+p > .badge + .badge { margin-left: 4px; }
+.split-even { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 12px 0; }
+@media (max-width: 720px) { .split-even { grid-template-columns: 1fr; } }

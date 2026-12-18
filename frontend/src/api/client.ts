@@ -1,5 +1,6 @@
 import type {
-  Agent, Approval, ApprovalDecision, Artifact, Development, Execution, ExecutionDetail, Repository, WorkflowRun,
+  Agent, Approval, ApprovalDecision, Artifact, CostAnalytics, DeliveryAnalytics, Development, Execution, ExecutionDetail,
+  PullRequestRow, Repository, WorkflowRun,
   Dependency, Page, PortfolioOverview, Priority, Problem, Project, ProjectDetail, Task, TaskBoard, TaskKind, TaskStatus,
   TimelineEvent, User,
 } from "./types";
@@ -82,4 +83,7 @@ export const api = {
   linkRepository: (projectId: string, fullName: string) =>
     request<Repository>(`/projects/${projectId}/repository`, { method: "PUT", body: JSON.stringify({ full_name: fullName }) }),
   unlinkRepository: (projectId: string) => request<null>(`/projects/${projectId}/repository`, { method: "DELETE" }),
+  pullRequests: (state?: string) => request<PullRequestRow[]>(`/pull-requests${state ? `?state=${state}` : ""}`),
+  costs: (days = 30) => request<CostAnalytics>(`/analytics/costs?days=${days}`),
+  delivery: (projectId?: string) => request<DeliveryAnalytics>(`/analytics/delivery${projectId ? `?project_id=${projectId}` : ""}`),
 };

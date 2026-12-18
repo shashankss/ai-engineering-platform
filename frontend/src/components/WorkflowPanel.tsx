@@ -23,8 +23,22 @@ const STAGES: { node: string; label: string }[] = [
   { node: "tests", label: "Tests" },
   { node: "pr", label: "Pull request" },
   { node: "ci", label: "CI" },
-  { node: "task_result", label: "Task result" },
+  { node: "qa", label: "QA" },
+  { node: "rework", label: "Rework" },
+  { node: "fix", label: "Fix" },
+  { node: "review", label: "Supervisor code review" },
+  { node: "security_approval", label: "Security approval" },
+  { node: "code_approval", label: "Code review approval" },
+  { node: "escalate", label: "Escalation" },
+  { node: "merge", label: "Merge" },
+  { node: "task_result", label: "Task done" },
   { node: "dev_done", label: "Development round done" },
+  { node: "release_start", label: "Release check" },
+  { node: "release", label: "Deliverable validation" },
+  { node: "release_approval", label: "Release approval" },
+  { node: "deploy_approval", label: "Deployment approval" },
+  { node: "deploy_prep", label: "Deployment document" },
+  { node: "close", label: "Completed" },
 ];
 const stageOf = (node: string | null) => (node ?? "").replace(/_wait$/, "");
 
