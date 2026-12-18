@@ -1,7 +1,8 @@
-"""Per-execution MCP tool tokens: HMAC-SHA256 signed claims, minted by the worker, verified by the MCP gateway.
+"""Per-execution MCP tool tokens: HMAC-SHA256 signed claims, minted by the worker, verified by the gateway.
 
-Format: `aiep1.<base64url(json claims)>.<base64url(hmac)>`. The shared secret (`MCP_TOKEN_SECRET`) lives only in
-the worker and the gateway. A token is bound to one workspace, repo, branch and agent execution, and expires.
+Format: `aiep1.<base64url(json claims)>.<base64url(hmac)>`. The shared secret (`MCP_TOKEN_SECRET`) lives only
+in the worker and the gateway. A token is bound to one workspace, repo, branch and agent execution, and
+expires.
 Standard library only, so both sides share exactly this code.
 """
 

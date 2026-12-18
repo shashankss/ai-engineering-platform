@@ -62,7 +62,10 @@ export interface Problem { type: string; title: string; status: number; detail?:
 export type WorkflowStatus = "queued" | "running" | "interrupted" | "completed" | "failed" | "cancelled";
 export interface WorkflowRun {
   id: string; project_id: string; graph_name: string; status: WorkflowStatus; current_node: string | null;
-  pending_interrupt: { kind?: string; approval_id?: string; type?: string; a2a_task_id?: string; skill?: string; node?: string } | null; outcome: string | null;
+  pending_interrupt: {
+    kind?: string; approval_id?: string; type?: string; a2a_task_id?: string; skill?: string; node?: string;
+    pull_request_id?: string; number?: number;
+  } | null; outcome: string | null;
   error: string | null; attempts: number; started_at: string | null; finished_at: string | null;
   created_at: string; updated_at: string;
 }
@@ -99,9 +102,31 @@ export interface LLMCall {
 }
 export interface A2AMessageRef { message_id: string; direction: string; role: string; parts_summary: Record<string, unknown>; created_at: string }
 export interface A2ATaskRef { id: string; remote_task_id: string; agent_url: string; state: string; last_event_at: string | null; messages: A2AMessageRef[] }
-export interface ExecutionDetail extends Execution { llm_calls: LLMCall[]; a2a_tasks: A2ATaskRef[]; artifacts: Artifact[] }
+export interface ToolInvocation {
+  id: string; server: string; tool: string; decision: "allowed" | "denied"; reason: string | null;
+  args_redacted: Record<string, unknown> | null; exit_code: number | null; duration_ms: number | null;
+  result_summary: string | null; error: string | null; workspace_key: string | null; created_at: string;
+}
+export interface ExecutionDetail extends Execution {
+  llm_calls: LLMCall[]; a2a_tasks: A2ATaskRef[]; artifacts: Artifact[]; tool_invocations?: ToolInvocation[];
+}
 
-export type ArtifactKind = "analysis" | "srs" | "plan" | "architecture" | "schema" | "api_spec" | "test_report" | "log" | "llm_trace" | "deploy_doc";
+// ---- development (Phase 5)
+export type CIStatus = "pending" | "success" | "failure" | "neutral";
+export interface Repository { id: string; project_id: string; full_name: string; default_branch: string; github_repo_id: number; created_at: string }
+export interface TestRun { id: string; task_id: string; source: "ci" | "sandbox" | "qa_agent"; head_sha: string | null; status: "running" | "passed" | "failed" | "error"; total: number | null; failed: number | null; created_at: string }
+export interface PullRequest {
+  id: string; task_id: string | null; task_title: string | null; number: number; url: string | null; title: string | null;
+  head_branch: string; base_branch: string | null; head_sha: string; state: "open" | "closed" | "merged"; ci_status: CIStatus;
+  created_at: string; test_runs: TestRun[];
+}
+export interface WorkspaceInfo { id: string; task_id: string | null; key: string; repo_full_name: string; branch: string; base_branch: string; status: "active" | "destroyed"; created_at: string; destroyed_at: string | null }
+export interface Development {
+  repository: Repository | null; github_configured: boolean; tools_configured: boolean;
+  pull_requests: PullRequest[]; workspaces: WorkspaceInfo[]; sandbox_test_runs: TestRun[];
+}
+
+export type ArtifactKind = "analysis" | "srs" | "plan" | "review" | "architecture" | "schema" | "api_spec" | "test_report" | "log" | "llm_trace" | "deploy_doc";
 export interface Artifact {
   id: string; project_id: string; kind: ArtifactKind; name: string; version: number; sha256: string;
   size_bytes: number; content_type: string; created_at: string;

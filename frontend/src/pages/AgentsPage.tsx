@@ -93,6 +93,21 @@ export function ExecutionRow({ e, open, onToggle }: { e: Execution; open: boolea
                     ))}</ul>
                   </>
                 )}
+                {(detail.data.tool_invocations?.length ?? 0) > 0 && (
+                  <>
+                    <h4>Tool calls</h4>
+                    <ul className="tool-calls">{detail.data.tool_invocations?.map((t) => (
+                      <li key={t.id} className={t.decision === "denied" ? "denied" : ""}>
+                        <code>{t.server}.{t.tool}</code>{" "}
+                        {t.decision === "denied"
+                          ? <span className="error">denied: {t.reason}</span>
+                          : <span className="muted">exit {t.exit_code ?? "…"} · {t.duration_ms ?? "?"} ms</span>}
+                        {t.args_redacted && <code className="small"> {JSON.stringify(t.args_redacted).slice(0, 160)}</code>}
+                        {t.error && <div className="error small">{t.error}</div>}
+                      </li>
+                    ))}</ul>
+                  </>
+                )}
                 <h4>A2A</h4>
                 <ul>{detail.data.a2a_tasks.map((t) => (
                   <li key={t.id}>task <code>{t.remote_task_id.slice(0, 13)}</code> at {t.agent_url} · {t.state}

@@ -1,5 +1,5 @@
 import type {
-  Agent, Approval, ApprovalDecision, Artifact, Execution, ExecutionDetail, WorkflowRun,
+  Agent, Approval, ApprovalDecision, Artifact, Development, Execution, ExecutionDetail, Repository, WorkflowRun,
   Dependency, Page, PortfolioOverview, Priority, Problem, Project, ProjectDetail, Task, TaskBoard, TaskKind, TaskStatus,
   TimelineEvent, User,
 } from "./types";
@@ -78,4 +78,8 @@ export const api = {
   execution: (id: string) => request<ExecutionDetail>(`/executions/${id}`),
   artifacts: (projectId: string, kind?: string) => request<Artifact[]>(`/projects/${projectId}/artifacts${kind ? `?kind=${kind}` : ""}`),
   artifactContent: <T,>(id: string) => request<T>(`/artifacts/${id}/content`),
+  development: (projectId: string) => request<Development>(`/projects/${projectId}/development`),
+  linkRepository: (projectId: string, fullName: string) =>
+    request<Repository>(`/projects/${projectId}/repository`, { method: "PUT", body: JSON.stringify({ full_name: fullName }) }),
+  unlinkRepository: (projectId: string) => request<null>(`/projects/${projectId}/repository`, { method: "DELETE" }),
 };

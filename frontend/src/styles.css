@@ -94,3 +94,15 @@ button.danger { background: var(--bad); }
 .verdict-revise, .circuit-half_open, .sev-medium { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
 .circuit-open, .sev-high, .sev-critical { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
 .filters { display: flex; gap: 8px; }
+
+/* Phase 5: development */
+.ci-success, .test-passed, .pr-merged { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.ci-pending, .test-running, .pr-open { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.ci-failure, .test-failed, .test-error { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
+.ci-neutral, .pr-closed { background: var(--border); }
+td .badge + .badge, p > .badge + .badge { margin-left: 4px; }
+.inline-form { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin: 8px 0; }
+.inline-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.tool-calls { list-style: none; padding-left: 0; }
+.tool-calls li { padding: 2px 0; border-bottom: 1px dashed var(--border); }
+.tool-calls li.denied { background: color-mix(in srgb, var(--bad) 6%, transparent); }

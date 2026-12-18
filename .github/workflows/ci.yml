@@ -39,6 +39,30 @@ jobs:
       - run: mypy aiep_agents ../contracts/aiep_contracts tests
       - run: pytest -q -rs
 
+  mcp:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: mcp } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: mcp/pyproject.toml }
+      - run: pip install -e ../contracts -e ".[dev]"
+      - run: ruff check . && ruff format --check .
+      - run: mypy aiep_mcp tests
+      - run: pytest -q -rs   # includes the symlink-escape policy tests (skipped on Windows)
+
+  sandbox:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: sandbox } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: sandbox/pyproject.toml }
+      - run: pip install -e ".[dev]"
+      - run: ruff check . && ruff format --check .
+      - run: mypy aiep_sandbox tests
+      - run: pytest -q -rs
+
   frontend:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: frontend } }

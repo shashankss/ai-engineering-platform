@@ -1,8 +1,9 @@
-"""Development skills (Phase 5): implement a task, write tests, submit a pull request, all through MCP tools.
+"""Development skills (Phase 5): implement a task, write tests, submit a pull request, through MCP tools.
 
-The platform prepares a workspace (repo clone + sandbox container) for one task and gives the Engineering Agent
-a `ToolAccess`: the MCP gateway URL and a short-lived token bound to that workspace, branch and execution. The
-agent never holds GitHub credentials; the gateway does, and it checks every call against the tool policy.
+The platform prepares a workspace (repo clone + sandbox container) for one task and gives the Engineering
+Agent a `ToolAccess`: the MCP gateway URL and a short-lived token bound to that workspace, branch and
+execution. The agent never holds GitHub credentials; the gateway does, and it checks every call against the
+tool policy.
 """
 
 from __future__ import annotations
@@ -59,7 +60,9 @@ class DevInput(BaseModel):
     architecture: dict[str, Any] | None = None
     schema_design: dict[str, Any] | None = None
     api_design: dict[str, Any] | None = None
-    implementation_summary: str = Field(default="", max_length=10_000, description="tests.write: what was built")
+    implementation_summary: str = Field(
+        default="", max_length=10_000, description="tests.write: what was built"
+    )
     feedback: str | None = Field(default=None, max_length=20_000)
     max_steps: int = Field(default=30, ge=1, le=200)
 

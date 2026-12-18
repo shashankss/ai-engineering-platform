@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { Badge } from "../components/Badge";
+import { DevelopmentPanel } from "../components/DevelopmentPanel";
 import { ProjectDocuments } from "../components/ProjectDocuments";
 import { TaskBoard } from "../components/TaskBoard";
 import { WorkflowPanel } from "../components/WorkflowPanel";
@@ -36,6 +37,7 @@ export function ProjectPage() {
         <pre className="requirement">{p.latest_requirement?.raw_text ?? "—"}</pre>
       </section>
       <WorkflowPanel projectId={id} />
+      <DevelopmentPanel projectId={id} />
       <ProjectDocuments projectId={id} />
       <section className="card">
         <div className="page-head">
