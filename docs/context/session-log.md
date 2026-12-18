@@ -181,3 +181,4 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
 2. **Owner decisions:** single team vs multi-tenant (decisions.md → Pending 4); the production host and domain for TLS (`PUBLIC_HOST`, `ACME_EMAIL`).
 3. Optional: add **Checks: read** to the GitHub token (CI is read from the Actions API without it).
 4. On a new machine: venvs for `backend/`, `agents/`, `mcp/`, `sandbox/` (`pip install -e ../contracts -e ".[dev]"`; sandbox without contracts); `secrets/` only for the production overlay (`python deploy/secrets/init.py`).
+- Checklist follow-ups: gitleaks secret scanning added to CI (history clean); a real in-place restore on the live dev stack passed (`deploy/e2e/phase7_restore.py`). The live database now is the restore of backup 20261218T214710Z (identical data).
