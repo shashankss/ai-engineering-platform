@@ -3,8 +3,26 @@
 OpenProject runs inside our Compose stack (`openproject` service, http://localhost:8081, all-in-one image).
 It needs about **4 GB RAM** and takes **3–5 minutes** to initialise on first start.
 
-> These steps have not yet been verified against a running instance (no Docker on the first dev host).
-> Update this file when they are.
+## Automated setup (recommended, verified 2026-12-18 on OpenProject 15.5.1)
+From the repo root, once `openproject` reports **healthy** (`docker compose -f deploy/docker-compose.yml ps`):
+
+```bash
+bash deploy/openproject/bootstrap.sh
+```
+
+The script is idempotent and safe to rerun. It:
+- creates the non-admin `aiep-bot` user with a global role that grants **Create projects** only;
+- enables the platform's types (Task, Epic, User story, Bug) for new projects;
+- rotates the bot's API token and writes it to `.env` as `OPENPROJECT_API_KEY` (never printed);
+- creates or updates the signed webhook to `http://api:8000/api/v1/webhooks/openproject`;
+- sets journal aggregation to 0 so webhooks fire immediately;
+- restarts `api` and `worker`.
+
+To verify: `python deploy/e2e/openproject_two_way.py .env`.
+
+Change the `admin` / `admin` password at http://localhost:8081 on first use.
+
+## Manual setup (reference: what the script does)
 
 ## 1. First login
 1. `make up`, then wait until `docker compose -f deploy/docker-compose.yml logs -f openproject` is quiet.

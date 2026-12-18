@@ -126,6 +126,22 @@ class TestTasksApi:
         )
         assert dup.status_code == 409
 
+    async def test_dependency_between_parent_and_child_rejected(
+        self, client: AsyncClient, admin_headers: dict[str, str]
+    ) -> None:
+        pid = await new_project(client, admin_headers)
+        epic = await new_task(client, admin_headers, pid, kind="epic", title="E")
+        story = await new_task(client, admin_headers, pid, kind="story", title="S", parent_id=epic["id"])
+        task = await new_task(client, admin_headers, pid, kind="task", title="T", parent_id=story["id"])
+        for a, b in ((epic, task), (task, epic), (story, epic)):
+            r = await client.post(
+                f"/api/v1/tasks/{a['id']}/dependencies",
+                headers=admin_headers,
+                json={"depends_on_task_id": b["id"]},
+            )
+            assert r.status_code == 400, (a["title"], b["title"])
+            assert "parent or child" in r.json()["detail"]
+
     async def test_viewer_and_agent_cannot_modify(
         self,
         client: AsyncClient,
@@ -224,3 +240,21 @@ class TestWebhooks:
             statuses = sorted(e.status for e in (await s.scalars(select(WebhookEvent))).all())
             assert statuses == sorted([WebhookStatus.PROCESSED, WebhookStatus.IGNORED])
         assert await process_openproject_webhooks(db.sessionmaker, OpenProjectSync(FakeTracker())) == 0
+
+
+class TestWorkerLock:
+    async def test_sync_runs_are_mutually_exclusive(self) -> None:
+        import fakeredis.aioredis
+
+        from app.workers.main import exclusive
+
+        redis = fakeredis.aioredis.FakeRedis()
+        async with exclusive(redis, "openproject_sync") as first:
+            assert first
+            async with exclusive(redis, "openproject_sync") as second:
+                assert not second  # an overlapping tick must skip, not run concurrently
+        async with exclusive(redis, "openproject_sync") as again:
+            assert again  # released after the first run
+            await redis.set("lock:openproject_sync", "someone-else")  # ours expired; another run took it
+        assert await redis.get("lock:openproject_sync") == b"someone-else"  # we must not release theirs
+        await redis.aclose()

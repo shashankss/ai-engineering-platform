@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import secrets
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 from arq import cron
 from arq.connections import RedisSettings
 from redis.asyncio import Redis
+from redis.exceptions import WatchError
 
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging, get_logger
@@ -48,6 +52,35 @@ async def shutdown(ctx: dict[str, Any]) -> None:
     await ctx["db"].dispose()
 
 
+@asynccontextmanager
+async def exclusive(redis: Any, name: str, ttl_seconds: int = 900) -> AsyncIterator[bool]:
+    """Cluster-wide mutual exclusion. arq's `unique` only dedupes one scheduled tick; a run that outlives the
+    interval would otherwise overlap the next tick (found in the live OpenProject outage test)."""
+    token = secrets.token_hex(16)
+    acquired = bool(await redis.set(f"lock:{name}", token, nx=True, ex=ttl_seconds))
+    try:
+        yield acquired
+    finally:
+        if acquired:
+            await _release(redis, f"lock:{name}", token)
+
+
+async def _release(redis: Any, key: str, token: str) -> None:
+    """Delete the lock only if we still own it (it may have expired and been taken by another run)."""
+    async with redis.pipeline(transaction=True) as pipe:
+        try:
+            await pipe.watch(key)
+            current = await pipe.get(key)
+            if current in (token, token.encode()):
+                pipe.multi()
+                pipe.delete(key)
+                await pipe.execute()
+            else:
+                await pipe.unwatch()
+        except WatchError:
+            pass  # changed under us: no longer ours
+
+
 async def relay_outbox_job(ctx: dict[str, Any]) -> int:
     total = 0
     while (n := await relay_outbox(ctx["db"].sessionmaker, ctx["bus"])) > 0:
@@ -59,7 +92,10 @@ async def openproject_push_job(ctx: dict[str, Any]) -> dict[str, Any] | None:
     sync: OpenProjectSync | None = ctx.get("op_sync")
     if sync is None:
         return None
-    r = await sync.push_all(ctx["db"].sessionmaker)
+    async with exclusive(ctx["redis"], "openproject_sync") as acquired:
+        if not acquired:
+            return {"skipped": "another sync run in progress"}
+        r = await sync.push_all(ctx["db"].sessionmaker)
     if r.projects or r.tasks or r.relations or r.failures:
         log.info(
             "openproject_push",
@@ -82,7 +118,10 @@ async def openproject_reconcile_job(ctx: dict[str, Any]) -> dict[str, Any] | Non
     sync: OpenProjectSync | None = ctx.get("op_sync")
     if sync is None:
         return None
-    r = await sync.reconcile(ctx["db"].sessionmaker)
+    async with exclusive(ctx["redis"], "openproject_sync") as acquired:
+        if not acquired:
+            return {"skipped": "another sync run in progress"}
+        r = await sync.reconcile(ctx["db"].sessionmaker)
     log.info("openproject_reconcile", projects=r.projects, tasks=r.tasks, failures=len(r.failures))
     return {"projects": r.projects, "tasks": r.tasks, "failures": r.failures[:20]}
 

@@ -194,6 +194,11 @@ class OpenProjectClient:
             wp = parse_work_package(el)
             if marker in wp.description:  # full-text search is fuzzy; confirm exact marker
                 return wp
+        # Search can lag (e.g. right after an OpenProject restart). This path only runs when a create may have
+        # been lost, so a full scan of the project is affordable and removes the duplicate risk.
+        for wp in await self.list_work_packages(project_id):
+            if marker in wp.description:
+                return wp
         return None
 
     async def create_work_package(self, project_id: int, draft: WorkPackageDraft) -> RemoteWorkPackage:

@@ -39,10 +39,20 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
 - Results: backend 87 passed / 3 skipped, frontend 3 passed, all lint/type/migration checks green.
 - **Not verified live:** OpenProject round trip (no Docker). The assumptions to check are listed in progress.md.
 
-### Where to pick up next (updated after Phase 2)
-1. With Docker: `make up` → `deploy/openproject/README.md` setup → `pytest -m integration -k openproject` → manual two-way check in the UI.
-2. Open PRs for `phase-1/foundation` and `phase-2/openproject` so CI runs.
+### 7. Owner: "1" (run it live), "Docker is installed and running"
+- Office machine now has Docker Desktop (per-user install; CLI at `%LOCALAPPDATA%\Programs\DockerDesktop\resources\bin`, not on PATH in Claude's shell). Port 80 is taken by a system process → `HTTP_PORT=8080`.
+- Docker fixes: backend image installed a stub `app` package that shadowed `/app/app` (now installs deps only, plus `PYTHONPATH=/app`). The `minio/minio` image isn't pullable → moved to the `artifacts` profile (S3 store choice deferred to Phase 3).
+- Added `deploy/openproject/bootstrap.sh` (fully automated OpenProject setup) and `deploy/e2e/openproject_{two_way,outage}.py` (live checks).
+- Live run found 6 bugs. All fixed with regression tests (see progress.md → Phase 2 → "Bugs found by the live run").
+- **Everything verified live**: smoke, PG tests and alembic on real PG, live OpenProject test, two-way sync, forced-retry outage. Backend 95 passed / 3 skipped.
+
+### Where to pick up next (updated after the Phase 2 live run)
+1. On a new machine: `cp .env.example .env` (fill in secrets), `docker compose -f deploy/docker-compose.yml --env-file .env up -d`, wait for OpenProject to be healthy (~3–5 min on first start), then run `bash deploy/openproject/bootstrap.sh`. The two `deploy/e2e` scripts re-verify sync.
+2. Open PRs for `phase-1/foundation` and `phase-2/openproject` so CI runs. Merge.
 3. Answer the model slugs/budget question, then start **Phase 3: OpenRouter + Supervisor agent**.
+
+### (Superseded) Where to pick up next after Phase 2 code
+1. With Docker: `make up` → `deploy/openproject/README.md` setup → `pytest -m integration -k openproject` → manual two-way check in the UI.
 
 ### (Superseded) Where to pick up next after Phase 1
 1. On a machine with Docker: `cp .env.example .env` (set secrets), `make up`, `make smoke`, then run the PG integration tests (see README).

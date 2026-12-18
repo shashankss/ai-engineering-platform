@@ -202,6 +202,20 @@ async def test_find_by_marker_confirms_exact_marker() -> None:
     assert {"search": {"operator": "**", "values": ["aiep-ref:abc"]}} in filters
 
 
+async def test_find_by_marker_falls_back_to_scan_when_search_lags() -> None:
+    def handler(r: httpx.Request) -> httpx.Response:
+        filters = r.url.params["filters"]
+        if '"search"' in filters:
+            return httpx.Response(200, json=collection([]))  # search index not ready
+        return httpx.Response(200, json=collection([wp_json(7)]))
+
+    c, rec = client(handler)
+    found = await c.find_work_package_by_marker(5, "aiep-ref:abc")
+    assert found is not None
+    assert found.id == 7
+    assert len(rec.requests) == 2
+
+
 async def test_relation_payload() -> None:
     c, rec = client(lambda r: httpx.Response(201, json={"id": 44, "type": "blocks"}))
     assert await c.create_relation(1, 2, "blocks") == 44

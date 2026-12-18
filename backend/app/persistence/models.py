@@ -109,9 +109,9 @@ class Project(UUIDPKMixin, TimestampMixin, Base):
     openproject_sync_error: Mapped[str | None] = mapped_column(Text)
     budget_usd: Mapped[Decimal | None] = mapped_column(Money)
     spent_usd: Mapped[Decimal] = mapped_column(Money, default=Decimal(0), server_default=text("0"))
+    # Bumped explicitly on user-visible edits; not an ORM version_id_col, because background jobs (health,
+    # sync bookkeeping) update projects concurrently and must not fail each other with StaleDataError.
     version: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
-
-    __mapper_args__ = {"version_id_col": version}
 
     owner: Mapped[User] = relationship(lazy="raise")
     requirements: Mapped[list[Requirement]] = relationship(
@@ -172,9 +172,9 @@ class Task(UUIDPKMixin, TimestampMixin, Base):
     openproject_sync_dirty: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
     openproject_sync_error: Mapped[str | None] = mapped_column(Text)
     synced_at: Mapped[datetime | None] = mapped_column(TZ)
+    # User-facing optimistic-lock version (If-Match). Bumped explicitly on content changes only, so background
+    # sync bookkeeping (openproject_* / synced_at) never causes spurious 412s for people editing the task.
     version: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
-
-    __mapper_args__ = {"version_id_col": version}
 
 
 class TaskDependency(Base):

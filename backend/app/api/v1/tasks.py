@@ -68,7 +68,7 @@ async def update_task(
     session: SessionDep,
     if_match: Annotated[str | None, Header(alias="If-Match")] = None,
 ) -> TaskOut:
-    task = await svc.get_task(session, task_id)
+    task = await svc.get_task(session, task_id, for_update=True)  # row lock makes the If-Match check atomic
     expected = int(if_match.strip('"W/ ')) if if_match and if_match.strip('"W/ ').isdigit() else None
     task = await svc.update_task(
         session, principal, task, expected_version=expected, **body.model_dump(exclude_unset=True)

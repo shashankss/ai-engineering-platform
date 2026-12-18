@@ -50,7 +50,13 @@ async def test_project_workpackage_relation_status_roundtrip(op: OpenProjectClie
     assert story.parent_id == epic.id
     assert story.priority_name == "High"
 
-    rel = await op.create_relation(epic.id, story.id, "blocks")
+    assert story.type_name == "User story"  # types enabled by deploy/openproject/bootstrap.rb
+    sibling = await op.create_work_package(
+        project.id, WorkPackageDraft("Story C", vocab.types["story"], "z", parent_id=epic.id)
+    )
+    rel = await op.create_relation(
+        sibling.id, story.id, "blocks"
+    )  # siblings; parent<->child is circular in OP
     assert rel > 0
 
     moved = await op.update_work_package(
@@ -64,7 +70,8 @@ async def test_project_workpackage_relation_status_roundtrip(op: OpenProjectClie
     assert found.id == epic.id
 
     all_wps = await op.list_work_packages(project.id)
-    assert {w.id for w in all_wps} >= {epic.id, story.id}
+    assert {w.id for w in all_wps} >= {epic.id, story.id, sibling.id}
+    assert epic.type_name == "Epic"
     # status names used by the default vocabulary exist on this instance
     for name in vocab.status.values():
         await op._id_for("statuses", "/api/v3/statuses", name)

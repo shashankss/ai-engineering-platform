@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from sqlalchemy import func, select
@@ -11,7 +13,7 @@ from app.domain.enums import ActorType, DependencyRelation, Priority, ProjectHea
 from app.domain.principal import Principal
 from app.integrations.openproject.port import TrackerError, TrackerValidation
 from app.persistence.db import Database
-from app.persistence.models import AuditEvent, Project, Task, TaskDependency, User
+from app.persistence.models import AuditEvent, ExternalSyncLog, Project, Task, TaskDependency, User
 from app.services import tasks as task_svc
 from app.services.openproject_sync import OpenProjectSync
 from tests.fakes.tracker import FakeTracker
@@ -81,6 +83,13 @@ async def set_status(db: Database, tid: uuid.UUID, status: TaskStatus) -> None:
         await s.commit()
 
 
+async def age_create_intents(db: Database) -> None:
+    async with db.sessionmaker() as s:
+        for row in (await s.scalars(select(ExternalSyncLog))).all():
+            row.created_at = datetime.now(UTC) - timedelta(minutes=10)
+        await s.commit()
+
+
 class TestPush:
     async def test_project_and_hierarchy_pushed_parent_first(
         self, db: Database, sync: OpenProjectSync, tracker: FakeTracker
@@ -102,6 +111,17 @@ class TestPush:
         n = len(tracker.calls)
         await sync.push_all(db.sessionmaker)
         assert len(tracker.calls) == n
+
+    async def test_sync_bookkeeping_does_not_bump_user_version(
+        self, db: Database, sync: OpenProjectSync
+    ) -> None:
+        pid = await seed(db)
+        tid = await add(db, pid, TaskKind.TASK, "T")
+        before = (await task(db, tid)).version
+        await sync.push_all(db.sessionmaker)
+        after = await task(db, tid)
+        assert after.openproject_id is not None
+        assert after.version == before  # an editor holding `before` must not get a 412
 
     async def test_existing_remote_project_is_adopted(
         self, db: Database, sync: OpenProjectSync, tracker: FakeTracker
@@ -151,10 +171,57 @@ class TestPush:
         r1 = await sync.push_all(db.sessionmaker)
         assert (await task(db, tid)).openproject_sync_dirty  # retryable: still pending
         assert r1.tasks == 0
+        # Outcome unknown: within the in-flight grace nothing is retried (another run may be creating it).
+        await sync.push_all(db.sessionmaker)
+        assert (await task(db, tid)).openproject_id is None
+        await age_create_intents(db)
         await sync.push_all(db.sessionmaker)
         t = await task(db, tid)
-        assert t.openproject_id is not None
+        assert t.openproject_id is not None  # adopted via its marker, not created again
         assert len([w for w in tracker.wps.values() if w.subject == "Fragile"]) == 1
+
+    async def test_error_response_retries_without_waiting(
+        self, db: Database, sync: OpenProjectSync, tracker: FakeTracker
+    ) -> None:
+        pid = await seed(db)
+        await sync.push_all(db.sessionmaker)  # link the project first
+        tid = await add(db, pid, TaskKind.TASK, "Busy")
+        real_create = tracker.create_work_package
+        calls = 0
+
+        async def unavailable_once(*a: Any, **kw: Any) -> Any:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise TrackerError("503", status=503, retryable=True)  # definitely not created
+            return await real_create(*a, **kw)
+
+        tracker.create_work_package = unavailable_once  # type: ignore[method-assign]
+        await sync.push_all(db.sessionmaker)
+        await sync.push_all(db.sessionmaker)
+        assert (await task(db, tid)).openproject_id is not None
+        assert len([w for w in tracker.wps.values() if w.subject == "Busy"]) == 1
+
+    async def test_failure_after_create_keeps_link_no_duplicate(
+        self, db: Database, sync: OpenProjectSync, tracker: FakeTracker
+    ) -> None:
+        """Regression (live outage test): a failure after the remote create must not lose the link."""
+        pid = await seed(db)
+        tid = await add(db, pid, TaskKind.TASK, "T")
+        await set_status(db, tid, TaskStatus.IN_PROGRESS)  # forces a status PATCH right after the create
+        tracker.fail_status_patch.append(TrackerError("503", status=503, retryable=True))
+
+        async def search_lags(project_id: int, marker: str) -> None:
+            return None  # search index not ready: the marker lookup cannot be relied on
+
+        tracker.find_work_package_by_marker = search_lags  # type: ignore[method-assign,assignment]
+        await sync.push_all(db.sessionmaker)
+        t = await task(db, tid)
+        assert t.openproject_id is not None  # link survived the failure
+        assert t.openproject_sync_dirty  # status still to be pushed
+        await sync.push_all(db.sessionmaker)
+        assert len([w for w in tracker.wps.values() if w.subject == "T"]) == 1
+        assert tracker.wps[t.openproject_id].status_name == "In progress"
 
     async def test_conflict_retries_with_fresh_lock_version(
         self, db: Database, sync: OpenProjectSync, tracker: FakeTracker
@@ -295,6 +362,27 @@ class TestInbound:
                 False,
             )
         assert (await sync.reconcile(db.sessionmaker)).tasks == 0  # idempotent
+
+    async def test_own_webhook_racing_the_push_is_not_imported(
+        self, db: Database, sync: OpenProjectSync, tracker: FakeTracker
+    ) -> None:
+        pid = await seed(db)
+        await sync.push_all(db.sessionmaker)  # link the project
+        tid = await add(db, pid, TaskKind.TASK, "Racy")
+        async with db.sessionmaker() as s:
+            op_id = (await s.get(Project, pid)).openproject_id  # type: ignore[union-attr]
+        from app.integrations.openproject.mapping import task_marker
+        from app.integrations.openproject.port import WorkPackageDraft
+
+        # The WP exists remotely (our create) but the platform has not committed the link yet.
+        wp = await tracker.create_work_package(
+            op_id, WorkPackageDraft("Racy", "Task", f"x {task_marker(tid)}")
+        )  # type: ignore[arg-type]
+        async with db.sessionmaker() as s:
+            assert await sync.apply_remote(s, wp) == "skipped_own_pending"
+            await s.commit()
+        async with db.sessionmaker() as s:
+            assert await s.scalar(select(func.count()).select_from(Task)) == 1  # no duplicate import
 
     async def test_unknown_project_is_skipped(
         self, db: Database, sync: OpenProjectSync, tracker: FakeTracker

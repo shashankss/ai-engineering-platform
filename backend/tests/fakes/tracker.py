@@ -27,6 +27,7 @@ class FakeTracker:
         self.fail_next: list[Exception] = []  # raised (FIFO) by the next mutating calls
         self.lose_create_response = False  # simulate a create that succeeds remotely but errors locally
         self.forbidden_statuses: set[str] = set()
+        self.fail_status_patch: list[Exception] = []  # raised by the next status-changing PATCHes
 
     def _id(self) -> int:
         self._next += 1
@@ -87,6 +88,8 @@ class FakeTracker:
         wp = await self.get_work_package(wp_id)
         if lock_version != wp.lock_version:
             raise TrackerConflict("stale", status=409)
+        if patch.status_name and self.fail_status_patch:
+            raise self.fail_status_patch.pop(0)
         if patch.status_name and patch.status_name in self.forbidden_statuses:
             raise TrackerValidation(f"Status {patch.status_name} is not allowed", status=422)
         new = replace(

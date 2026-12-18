@@ -7,7 +7,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, PlainSerializer, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, StringConstraints
 
 from app.domain.enums import (
     DependencyRelation,
@@ -32,7 +32,9 @@ class ORM(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    email: EmailStr
+    # Not EmailStr: login only needs to match a stored account, and strict validation rejects internal
+    # domains (e.g. admin@corp.local) that self-hosted installs commonly use.
+    email: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=320)]
     password: Annotated[str, StringConstraints(min_length=1, max_length=256)]
 
 

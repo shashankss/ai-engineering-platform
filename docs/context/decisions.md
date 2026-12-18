@@ -28,10 +28,18 @@ Format: date, decision, why. Add new entries at the bottom of each section.
 | 2026-12-18 | Conflict policy: a pending local change wins on push (retried with fresh lockVersion); otherwise OpenProject wins inbound | Matches "OpenProject is authoritative" without losing in-flight user edits |
 | 2026-12-18 | Work packages created by people in OpenProject are imported as platform tasks | True two-way sync |
 | 2026-12-18 | Duplicate-safe creates: intent row in `external_sync_log` + `aiep-ref:<uuid>` marker in the description | OpenProject has no idempotency keys |
+| 2026-12-18 | OpenProject setup is scripted (`deploy/openproject/bootstrap.sh`, via `rails runner`), not manual | Repeatable on every machine. The token goes straight into `.env` and is never printed |
+| 2026-12-18 | OpenProject `journal_aggregation_time_minutes=0` in our bundled instance | Otherwise webhooks are delayed ~5 min |
+| 2026-12-18 | User-facing `version` (If-Match) is bumped explicitly on content changes only. No ORM `version_id_col` | Background sync/health writes caused spurious 412s and StaleDataError |
+| 2026-12-18 | OpenProject push and reconcile run under a Redis lock (`lock:openproject_sync`) | arq `unique` doesn't stop a long run overlapping the next tick, and overlapping runs duplicated work packages |
+| 2026-12-18 | Platform forbids dependencies between a task and its ancestor/descendant | OpenProject rejects them as circular |
+| 2026-12-18 | Platform runs on `HTTP_PORT=8080` on the office machine | Port 80 is held by a Windows system process |
+| 2026-12-18 | MinIO moved to the optional `artifacts` profile. S3-compatible store choice deferred to Phase 3 | `minio/minio` image is no longer pullable |
 
 ## Pending (need the owner's answer)
 
-1. **Docker host**: Docker Desktop (WSL2) on the dev machines, or a remote Linux host?
+1. ~~Docker host~~: Docker Desktop on the office machine (done 2026-12-18). Home machine: confirm when resuming.
 2. **GitHub auth**: GitHub App (recommended) or fine-grained PAT. Org or user account. A dedicated test repo for agent PRs.
 3. **Models**: exact OpenRouter slugs for the Supervisor (OpenAI) and the Engineering Agent (Claude). Monthly budget. *Blocks Phase 3.*
 4. **Auth**: local accounts now and OIDC later? Single team or multi-tenant?
+5. **Artifact store** (by Phase 3): which S3-compatible image replaces `minio/minio` (e.g. a pinned MinIO build from another registry, SeaweedFS or Garage)?

@@ -10,6 +10,7 @@ Applying a remote state that equals the local one is a no-op, so our own pushes 
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -36,6 +37,7 @@ from app.services.health import recompute_health
 log = structlog.get_logger(__name__)
 OPENPROJECT_ACTOR = Principal(ActorType.WEBHOOK, "openproject")
 RECONCILE_OVERLAP = timedelta(minutes=2)
+CREATE_IN_FLIGHT_GRACE = timedelta(minutes=2)
 
 
 @dataclass
@@ -233,11 +235,20 @@ class OpenProjectSync:
         marker = task_marker(task.id)
         prior = await s.scalar(select(ExternalSyncLog).where(ExternalSyncLog.idempotency_key == key))
         if prior is not None:
+            started = prior.created_at if prior.created_at.tzinfo else prior.created_at.replace(tzinfo=UTC)
+            if prior.status == "started" and _now() - started < CREATE_IN_FLIGHT_GRACE:
+                # Another attempt may still be waiting for OpenProject's answer: creating now could duplicate.
+                raise TrackerError("create already in flight; retrying later", retryable=True)
             # An earlier attempt may have created it but lost the response: look before creating again.
             found = await self.tracker.find_work_package_by_marker(op_project, marker)
             if found is not None:
                 prior.external_id, prior.status = str(found.id), "adopted"
+                task.openproject_id = found.id
+                task.openproject_lock_version = found.lock_version
+                await s.commit()
                 return found
+            prior.created_at, prior.status = _now(), "started"  # re-claim before the side effect
+            await s.commit()
         else:
             prior = ExternalSyncLog(
                 system=ExternalSystem.OPENPROJECT,
@@ -247,18 +258,30 @@ class OpenProjectSync:
             )
             s.add(prior)
             await s.commit()  # persist intent BEFORE the side effect
-        remote = await self.tracker.create_work_package(
-            op_project,
-            WorkPackageDraft(
-                subject=task.title,
-                type_name=self.vocab.type_out(task.kind),
-                description=_description(task.description, marker),
-                priority_name=self.vocab.priority_out(task.priority),
-                parent_id=parent_wp,
-            ),
-        )
+        try:
+            remote = await self.tracker.create_work_package(
+                op_project,
+                WorkPackageDraft(
+                    subject=task.title,
+                    type_name=self.vocab.type_out(task.kind),
+                    description=_description(task.description, marker),
+                    priority_name=self.vocab.priority_out(task.priority),
+                    parent_id=parent_wp,
+                ),
+            )
+        except TrackerError as exc:
+            if exc.status is not None:
+                # OpenProject answered with an error, so nothing was created: the next attempt need not wait
+                # out the in-flight grace. (Timeouts and dropped connections stay "started".)
+                prior.status = "failed"
+                await s.commit()
+            raise
+        # Persist the link immediately in its own commit: nothing that fails later in this push (status patch,
+        # health recompute, ...) may roll it back, or the next attempt would create a duplicate.
         prior.external_id, prior.status = str(remote.id), "completed"
         task.openproject_id = remote.id
+        task.openproject_lock_version = remote.lock_version
+        await s.commit()
         return remote
 
     async def _update_wp(self, task: Task, parent_wp: int | None) -> RemoteWorkPackage:
@@ -315,6 +338,14 @@ class OpenProjectSync:
         """Apply an OpenProject work-package state. Returns: updated | unchanged | imported | skipped_* ."""
         task = await s.scalar(select(Task).where(Task.openproject_id == wp.id))
         if task is None:
+            own = _marker_task_id(wp.description)
+            if own is not None:
+                # Our own work package. Its webhook can arrive before the push that created it has committed
+                # the link; never import it as a new task. The push (or the reconciler) completes the link.
+                mine = await s.get(Task, own)
+                if mine is None or mine.openproject_id is None:
+                    return "skipped_own_pending"
+                return "skipped_marker_mismatch"  # linked to a different WP (e.g. a manual copy); leave it
             return await self._import(s, wp)
         if task.openproject_sync_dirty:
             return "skipped_local_pending"  # our push will overwrite; then the echo is a no-op
@@ -339,6 +370,7 @@ class OpenProjectSync:
         task.synced_at = _now()
         if not changes:
             return "unchanged"
+        task.version += 1  # content changed by a person in OpenProject
         record_event(
             s,
             event_type="task.updated",
@@ -440,6 +472,19 @@ class OpenProjectSync:
                     await s.commit()
             report.projects += 1
         return report
+
+
+_MARKER_RE = re.compile(r"aiep-ref:([0-9a-fA-F-]{36})")
+
+
+def _marker_task_id(description: str) -> uuid.UUID | None:
+    m = _MARKER_RE.search(description or "")
+    if not m:
+        return None
+    try:
+        return uuid.UUID(m.group(1))
+    except ValueError:
+        return None
 
 
 def _description(text: str | None, marker: str) -> str:

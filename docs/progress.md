@@ -85,7 +85,7 @@ Install Docker Desktop (WSL2 backend), confirm the open decisions, then start Ph
 
 ## 2026-12-18 — Phase 2: OpenProject integration
 
-**Status:** Code complete on branch `phase-2/openproject` (based on `phase-1/foundation`). OpenProject is **bundled** in our Compose stack (the owner's decision). **Not yet run against a live OpenProject** (no Docker on this host).
+**Status:** ✅ **Verified live** on branch `phase-2/openproject` (based on `phase-1/foundation`), against the bundled OpenProject 15.5.1 in our Compose stack (Docker Desktop, office machine). Its exit criterion is met: see "Live verification" below.
 
 ### Delivered
 - `ProjectTracker` port + `OpenProjectClient` adapter (API v3 HAL+JSON, apikey basic auth, retries with backoff and `Retry-After`, typed errors, cached status/priority/type lookups, a closed-inclusive status filter, pagination).
@@ -117,7 +117,44 @@ Install Docker Desktop (WSL2 backend), confirm the open decisions, then start Ph
 - OpenProject allows webhooks to the internal `http://api:8000` address.
 - The default status names (`Scheduled`, `In testing`, `On hold`, `Rejected`) exist and the bot's role may perform those transitions.
 
+### Live verification (2026-12-18, Docker Desktop, full stack)
+| Check | Result |
+|---|---|
+| Stack up (`docker compose up -d`): migrate exits 0 (0001→0002), api healthy, worker, traefik, frontend, openproject healthy | ✅ |
+| `deploy/smoke.sh` (`BASE_URL=http://localhost:8080`): login → SSE → create project → `project.created` over SSE | ✅ |
+| Frontend through Traefik on :8080 | ✅ 200 |
+| PostgreSQL integration tests (`tests/integration/test_postgres.py`, throwaway postgres:16) | ✅ 2 passed |
+| `alembic upgrade head` / `check` / `downgrade base` on real PostgreSQL 16 | ✅ no drift |
+| OpenProject setup automated: `bash deploy/openproject/bootstrap.sh` (bot user, global role, API token → `.env`, signed webhook) | ✅ |
+| `tests/integration/test_openproject_live.py` | ✅ 1 passed |
+| `deploy/e2e/openproject_two_way.py`: platform → OP (project, 4 WPs with correct types/parent, relation, status change) and OP → platform via signed webhook (edit title + status, import a WP created in OP), no echo loops or duplicates | ✅ |
+| `deploy/e2e/openproject_outage.py` (**forced retry**): OpenProject stopped, 3 tasks created, OP restarted → each created exactly once | ✅ (after the fixes below) |
+| Backend unit suite after fixes | **95 passed, 3 skipped**. ruff, format, mypy clean |
+
+### Bugs found by the live run (all fixed, each with a regression test)
+1. **Login rejected `.local` emails** (`EmailStr` refuses special-use domains): the bootstrap admin `admin@example.local` couldn't log in. Login now takes a plain string.
+2. **Parent↔child dependencies**: OpenProject rejects them as circular (422). The platform now rejects them as well (400).
+3. **Types missing in new projects**: OpenProject fell back to "Task" for Epic and User story. The bootstrap now enables the platform's types by default.
+4. **Webhooks delayed ~5 min**: OpenProject's journal aggregation holds work-package webhooks. The bootstrap sets `journal_aggregation_time_minutes=0` (override with `OPENPROJECT_JOURNAL_AGGREGATION_MINUTES`).
+5. **Spurious 412s**: sync bookkeeping bumped the user-facing `version`. Task and project versions are now bumped explicitly on content changes only, and PATCH locks the row.
+6. **Duplicates after an outage** (the exit criterion failed at first). Three causes:
+   - The link was committed together with later steps, so a later failure (StaleDataError from concurrent project version bumps) rolled it back.
+   - The marker search can lag after an OpenProject restart.
+   - Push runs overlapped, because arq's `unique` only dedupes one tick.
+
+   Fixes:
+   - The link is committed right after the create.
+   - The marker lookup falls back to a full project scan.
+   - A Redis lock (`lock:openproject_sync`) makes push and reconcile mutually exclusive.
+   - An in-flight grace (2 min) applies to creates whose outcome is unknown.
+   - An own work package whose webhook arrives before its link is committed is never imported.
+
+### Assumptions: results
+- Signature header `X-OP-Signature: sha1=…`: ✅ (webhooks were accepted with 202, signature valid).
+- `**` search filter for the marker: ✅ works, but can lag after a restart, so it falls back to a scan.
+- `ADDITIONAL__HOST__NAMES` for `http://openproject`: ✅. Webhook to internal `http://api:8000`: ✅.
+- Default status names exist: ✅ (`New … On hold, Rejected`; the admin-run bot could perform the transitions used).
+
 ### Next recommended action
-1. On a machine with Docker: `make up`, follow `deploy/openproject/README.md`, then run `pytest -m integration -k openproject` and a manual two-way check in the UI. Fix any assumption above that turns out wrong.
-2. Open PRs (`phase-1/foundation → main`, then `phase-2/openproject`) so CI runs the PostgreSQL tests.
-3. Phase 3 (OpenRouter + Supervisor) needs the **model slugs and budget** decision.
+1. Open PRs (`phase-1/foundation → main`, then `phase-2/openproject`) so CI runs. Merge.
+2. Phase 3 (OpenRouter + Supervisor) needs the **model slugs and budget** decision.

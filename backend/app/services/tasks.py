@@ -25,8 +25,8 @@ ALLOWED_PARENT: dict[TaskKind, set[TaskKind]] = {
 }
 
 
-async def get_task(session: AsyncSession, task_id: uuid.UUID) -> Task:
-    task = await session.get(Task, task_id)
+async def get_task(session: AsyncSession, task_id: uuid.UUID, *, for_update: bool = False) -> Task:
+    task = await session.get(Task, task_id, with_for_update=for_update or None)
     if task is None:
         raise NotFound(f"Task {task_id} not found")
     return task
@@ -121,6 +121,7 @@ async def update_task(
             setattr(task, field, new)
     if not changes:
         return task
+    task.version += 1
     task.openproject_sync_dirty = True
     record_event(
         session,
@@ -164,6 +165,9 @@ async def add_dependency(
         raise AppError("Dependencies must be within one project")
     if other.id == task.id:
         raise AppError("A task cannot depend on itself")
+    if await _is_ancestor(session, task, other.id) or await _is_ancestor(session, other, task.id):
+        # OpenProject rejects these as circular; parent/child already implies ordering.
+        raise AppError("A task cannot depend on its own parent or child")
     if await session.get(TaskDependency, (task.id, other.id)):
         raise Conflict("Dependency already exists")
     edges = await list_dependencies(session, task.project_id)
@@ -181,6 +185,18 @@ async def add_dependency(
         data={"dependency_added": {"depends_on": str(other.id), "relation": relation.value}},
     )
     return dep
+
+
+async def _is_ancestor(session: AsyncSession, task: Task, candidate: uuid.UUID) -> bool:
+    current = task.parent_id
+    for _ in range(50):  # hierarchy depth is small (epic > story > task > bug)
+        if current is None:
+            return False
+        if current == candidate:
+            return True
+        parent = await session.get(Task, current)
+        current = parent.parent_id if parent else None
+    return False
 
 
 def _creates_cycle(edges: list[TaskDependency], frm: uuid.UUID, to: uuid.UUID) -> bool:
