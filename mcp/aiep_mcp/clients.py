@@ -177,7 +177,7 @@ class PlatformAudit:
 
     def __init__(self, base_url: str, token: str, transport: Any = None) -> None:
         self._http = httpx.AsyncClient(
-            base_url=base_url.rstrip("/") + "/api/v1/internal/tool-invocations",
+            base_url=base_url.rstrip("/") + "/api/v1/internal",
             headers={"Authorization": f"Bearer {token}"},
             timeout=10,
             transport=transport,
@@ -188,7 +188,7 @@ class PlatformAudit:
 
     async def start(self, record: dict[str, Any]) -> str:
         try:
-            resp = await self._http.post("", json=record)
+            resp = await self._http.post("/tool-invocations", json=record)
             resp.raise_for_status()
         except httpx.HTTPError as exc:
             raise AuditUnavailable(type(exc).__name__) from exc
@@ -196,7 +196,7 @@ class PlatformAudit:
 
     async def finish(self, invocation_id: str, result: dict[str, Any]) -> None:
         try:
-            (await self._http.patch(f"/{invocation_id}", json=result)).raise_for_status()
+            (await self._http.patch(f"/tool-invocations/{invocation_id}", json=result)).raise_for_status()
         except httpx.HTTPError as exc:
             raise AuditUnavailable(type(exc).__name__) from exc
 
