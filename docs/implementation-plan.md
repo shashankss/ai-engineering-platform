@@ -43,6 +43,7 @@ Each phase ends with: tests run → results logged in `docs/progress.md` → nex
 - **Exit:** architecture docs are produced by Claude, validated by the Supervisor and approved in the UI, and the workflow survives a worker restart mid-task.
 
 ## Phase 5 — GitHub + MCP + sandboxes
+_Status (2026-12-18): built on `phase-5/github`; tool chain and sandbox isolation verified live; the real GitHub run waits for the owner's PAT. See docs/progress.md._
 1. GitHub App client (installation tokens, branches, PRs, checks). Webhook intake + processors. Repo linking UI.
 2. Sandbox runner: rootless container per workspace, limits, egress allow-list, TTL cleanup.
 3. MCP servers: fs, terminal, github, with the policy gate and `tool_invocations` recording.

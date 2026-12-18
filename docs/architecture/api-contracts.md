@@ -173,3 +173,17 @@ Rules: the `data` schema for each `event_type@version` lives in `backend/app/eve
 - `GET /.well-known/agent-card.json`
 - `POST /a2a` with JSON-RPC methods `message/send`, `message/stream` (SSE), `tasks/get`, `tasks/cancel`, `tasks/pushNotificationConfig/set`, `tasks/resubscribe`
 - Push target: `POST {platform}/api/v1/internal/a2a/callbacks/{a2a_task_id}`
+
+## Phase 5 additions (as implemented)
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| GET | `/projects/{id}/development` | viewer | Repository, PRs (CI status, test runs), workspaces, sandbox test runs, whether GitHub/tools are configured |
+| GET / PUT / DELETE | `/projects/{id}/repository` | viewer / member / member | PUT `{full_name, default_branch?}` is validated on GitHub (exists, token can push); wakes a run waiting for a repository |
+| POST | `/webhooks/github` | HMAC (`X-Hub-Signature-256`) | 202 accepted / 200 duplicate (`X-GitHub-Delivery`) / 401 bad signature / 503 secret not set |
+| POST | `/internal/tool-invocations` | `TOOL_AUDIT_TOKEN` (internal network only) | MCP gateway, before each tool call: execution, workspace, server, tool, args digest + redacted args, decision, reason |
+| PATCH | `/internal/tool-invocations/{id}` | same | After the call: exit code, duration, result summary, error (first completion wins) |
+| GET | `/executions/{id}` | viewer | now includes `tool_invocations` |
+
+New events: `github.repository_linked|repository_unlinked`, `workspace.created|destroyed`; used: `github.pr_opened|pr_updated|pr_merged|ci_completed`, `testrun.completed`, `agent.tool.invoked|denied`.
+New workflow interrupt kinds: `repository` (waiting for a link) and `ci` (`pull_request_id`, `number`).
+New skills (Engineering Agent): `code.implement`, `tests.write` (input `DevInput` with `tools: ToolAccess`), `pr.submit` (`PrInput` → `PrOutput`); see `contracts/aiep_contracts/development.py`.
