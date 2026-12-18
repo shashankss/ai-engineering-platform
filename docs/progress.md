@@ -156,5 +156,5 @@ Install Docker Desktop (WSL2 backend), confirm the open decisions, then start Ph
 - Default status names exist: ✅ (`New … On hold, Rejected`; the admin-run bot could perform the transitions used).
 
 ### Next recommended action
-1. Open PRs (`phase-1/foundation → main`, then `phase-2/openproject`) so CI runs. Merge.
+1. ~~Open and merge the PRs~~: #1 and #2 merged 2026-12-18, CI green on `main`.
 2. Phase 3 (OpenRouter + Supervisor) needs the **model slugs and budget** decision.
