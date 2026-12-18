@@ -138,6 +138,6 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
    - Start the stub agents (`deploy/e2e/stub_agents.py` docstring; the engineering stub also joins `aiep_tools`) and run `python deploy/e2e/phase5_development.py .env`. This is the Phase 5 exit criterion: a real PR with passing CI.
    - Also run `GITHUB_TEST_REPO=shashankss/aiep-sandbox pytest -m integration tests/integration/test_github_live.py` in `backend/`.
 2. **Owner — OpenRouter key** for the real free-model runs (Phases 3–5); commands in the Phase 3/4 notes above.
-3. Open a PR for `phase-5/github` when the owner asks (not opened yet).
+3. ~~Open a PR for `phase-5/github`~~ Done: PR #5 merged into `main` (CI green on all six jobs); branch deleted.
 4. Phase 6 (QA, governance, observability): rework loop on CI failure (tasks are left `blocked` today), Supervisor `code.review`, remaining approval types, OpenTelemetry/Prometheus.
 5. New machine: also create venvs for `mcp/` and `sandbox/` (`py -m venv .venv` + `pip install -e ../contracts -e ".[dev]"`; sandbox needs no contracts).

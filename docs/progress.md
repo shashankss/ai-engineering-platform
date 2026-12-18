@@ -330,4 +330,5 @@ Install Docker Desktop (WSL2 backend), confirm the open decisions, then start Ph
 ### Next
 1. Owner: create the fine-grained PAT (repo `aiep-sandbox`; Contents, Pull requests, Commit statuses, Webhooks: read/write; Actions, Checks, Metadata: read), put it in `.env` as `GITHUB_TOKEN`, then `docker compose ... up -d api worker mcp-gateway`, start the stub agents and run `python deploy/e2e/phase5_development.py .env`.
 2. Owner: the OpenRouter key for the real-model runs.
-3. Phase 6 (QA, governance, observability) can start: rework loop on CI failure, Supervisor code review, the remaining approval types.
+3. ~~Merge~~: PR #5 merged 2026-12-18, CI green (backend, agents, mcp, sandbox, frontend, compose).
+4. Phase 6 (QA, governance, observability) can start: rework loop on CI failure, Supervisor code review, the remaining approval types.
