@@ -138,7 +138,9 @@ async def test_ci_falls_back_to_actions_without_checks_read() -> None:
 async def test_merge_race_is_retryable_but_conflicts_are_not() -> None:
     answers = iter(
         [
-            httpx.Response(405, json={"message": "Base branch was modified. Review and try the merge again."}),
+            httpx.Response(
+                405, json={"message": "Base branch was modified. Review and try the merge again."}
+            ),
             httpx.Response(405, json={"message": "Pull Request is not mergeable"}),
         ]
     )

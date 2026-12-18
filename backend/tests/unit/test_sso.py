@@ -18,7 +18,6 @@ from jwt.algorithms import RSAAlgorithm
 from sqlalchemy import select
 
 from app.core.config import Settings
-from app.domain.enums import UserRole
 from app.integrations.oidc import OIDCClient
 from app.persistence.db import Database
 from app.persistence.models import AuditEvent, User
@@ -41,12 +40,15 @@ class FakeIdP:
 
     def handler(self, req: httpx.Request) -> httpx.Response:
         if req.url.path == "/.well-known/openid-configuration":
-            return httpx.Response(200, json={
-                "issuer": ISSUER,
-                "authorization_endpoint": f"{ISSUER}/authorize",
-                "token_endpoint": f"{ISSUER}/token",
-                "jwks_uri": f"{ISSUER}/jwks",
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "issuer": ISSUER,
+                    "authorization_endpoint": f"{ISSUER}/authorize",
+                    "token_endpoint": f"{ISSUER}/token",
+                    "jwks_uri": f"{ISSUER}/jwks",
+                },
+            )
         if req.url.path == "/jwks":
             return httpx.Response(200, json={"keys": [self.jwk()]})
         if req.url.path == "/token":
@@ -56,11 +58,20 @@ class FakeIdP:
                 return httpx.Response(400, json={"error": "invalid_grant"})
             verifier = form["code_verifier"][0]
             self.verifier_seen = verifier
-            challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+            challenge = (
+                base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+            )
             if challenge != grant["challenge"]:
                 return httpx.Response(400, json={"error": "invalid_grant", "error_description": "PKCE"})
             now = int(time.time())
-            claims = {"iss": ISSUER, "aud": CLIENT, "iat": now, "exp": now + 300, "nonce": grant["nonce"], **self.claims}
+            claims = {
+                "iss": ISSUER,
+                "aud": CLIENT,
+                "iat": now,
+                "exp": now + 300,
+                "nonce": grant["nonce"],
+                **self.claims,
+            }
             token = jwt.encode(claims, self.key, algorithm=self.alg, headers={"kid": "k1"})
             return httpx.Response(200, json={"id_token": token, "access_token": "x", "token_type": "Bearer"})
         return httpx.Response(404)
@@ -84,7 +95,13 @@ def idp(client: AsyncClient, settings: Settings) -> FakeIdP:
     settings.oidc_role_claim = "groups"
     settings.oidc_role_map = {"aiep-admins": "admin", "aiep-approvers": "approver"}
     client._transport.app.state.oidc = OIDCClient(ISSUER, transport=httpx.MockTransport(fake.handler))  # type: ignore[attr-defined]
-    fake.claims = {"sub": "u-123", "email": "Ada@Example.com", "email_verified": True, "name": "Ada", "groups": ["aiep-approvers"]}
+    fake.claims = {
+        "sub": "u-123",
+        "email": "Ada@Example.com",
+        "email_verified": True,
+        "name": "Ada",
+        "groups": ["aiep-approvers"],
+    }
     return fake
 
 
@@ -106,7 +123,9 @@ def fragment(location: str, key: str) -> str:
     return unquote(dict(p.split("=", 1) for p in frag.split("&"))[key])
 
 
-async def test_sso_login_provisions_a_user_with_the_mapped_role(client: AsyncClient, idp: FakeIdP, db: Database) -> None:
+async def test_sso_login_provisions_a_user_with_the_mapped_role(
+    client: AsyncClient, idp: FakeIdP, db: Database
+) -> None:
     assert (await client.get("/api/v1/auth/oidc/config")).json() == {"enabled": True, "provider": "SSO"}
     location = await sso_login(client, idp)
     assert location.startswith("https://aiep.example.com/login#sso_token=")
@@ -114,13 +133,21 @@ async def test_sso_login_provisions_a_user_with_the_mapped_role(client: AsyncCli
     me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert me.status_code == 200
     assert (me.json()["email"], me.json()["role"]) == ("ada@example.com", "approver")
-    assert idp.verifier_seen is not None and len(idp.verifier_seen) >= 43  # PKCE verifier sent, never in the URL
+    assert (
+        idp.verifier_seen is not None
+    )
+    assert (
+        len(idp.verifier_seen) >= 43
+    )
     async with db.sessionmaker() as s:
         user = await s.scalar(select(User).where(User.email == "ada@example.com"))
         assert user is not None
         assert user.oidc_subject == f"{ISSUER}|u-123"
         assert user.password_hash is None
-        events = [e.event_type for e in (await s.scalars(select(AuditEvent).where(AuditEvent.entity_id == user.id))).all()]
+        events = [
+            e.event_type
+            for e in (await s.scalars(select(AuditEvent).where(AuditEvent.entity_id == user.id))).all()
+        ]
         assert events == ["user.created", "user.login_succeeded"]
 
 
@@ -128,10 +155,14 @@ async def test_role_follows_the_identity_provider(client: AsyncClient, idp: Fake
     await sso_login(client, idp)
     idp.claims["groups"] = ["aiep-admins", "unrelated"]
     token = fragment(await sso_login(client, idp), "sso_token")
-    assert (await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})).json()["role"] == "admin"
+    assert (await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})).json()[
+        "role"
+    ] == "admin"
     idp.claims["groups"] = []
     token = fragment(await sso_login(client, idp), "sso_token")
-    assert (await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})).json()["role"] == "viewer"
+    assert (await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})).json()[
+        "role"
+    ] == "viewer"
 
 
 async def test_existing_local_account_is_linked_by_verified_email(client: AsyncClient, idp: FakeIdP) -> None:
@@ -148,7 +179,9 @@ async def test_existing_local_account_is_linked_by_verified_email(client: AsyncC
         ({"email": ""}, "verified email"),
     ],
 )
-async def test_unverified_identity_is_refused(client: AsyncClient, idp: FakeIdP, change: dict[str, Any], reason: str) -> None:
+async def test_unverified_identity_is_refused(
+    client: AsyncClient, idp: FakeIdP, change: dict[str, Any], reason: str
+) -> None:
     idp.claims.update(change)
     location = await sso_login(client, idp)
     assert "#sso_error=" in location

@@ -33,7 +33,7 @@ GENERATED = [
     "sandbox_runner_token",
     "tool_audit_token",
 ]
-EXTERNAL = ["openrouter_api_key", "github_token", "openproject_api_key"]
+EXTERNAL = ["openrouter_api_key", "github_token", "openproject_api_key", "oidc_client_secret"]
 DERIVED = ["database_url", "service_tokens"]
 
 

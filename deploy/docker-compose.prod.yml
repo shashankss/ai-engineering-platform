@@ -22,6 +22,7 @@ x-backend-secrets: &backend-secrets
     - mcp_token_secret
     - mcp_admin_token
     - tool_audit_token
+    - oidc_client_secret
   environment:
     DATABASE_URL: ""
     JWT_SECRET: ""
@@ -36,6 +37,7 @@ x-backend-secrets: &backend-secrets
     MCP_ADMIN_TOKEN: ""
     TOOL_AUDIT_TOKEN: ""
     OPENROUTER_API_KEY: ""
+    OIDC_CLIENT_SECRET: ""
     ENVIRONMENT: production
     HSTS_ENABLED: "true"
     PUBLIC_BASE_URL: https://${PUBLIC_HOST:-localhost}
@@ -63,6 +65,7 @@ secrets:
   mcp_admin_token: { file: ../secrets/mcp_admin_token }
   sandbox_runner_token: { file: ../secrets/sandbox_runner_token }
   tool_audit_token: { file: ../secrets/tool_audit_token }
+  oidc_client_secret: { file: ../secrets/oidc_client_secret }
 
 volumes:
   letsencrypt: {}
