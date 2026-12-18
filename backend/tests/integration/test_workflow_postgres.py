@@ -96,7 +96,8 @@ async def test_interrupted_run_survives_worker_restart(migrated: str) -> None:
             assert (run.status, run.outcome) == (WorkflowStatus.COMPLETED, "planned")
             assert await s.scalar(select(func.count()).select_from(Task)) == 6
             checkpoints = await s.scalar(text("SELECT count(*) FROM lg.checkpoints"))
-            assert checkpoints and checkpoints > 0
+            assert checkpoints
+            assert checkpoints > 0
         assert len(agents.calls("requirements.analyze")) == 1  # nothing was redone after the restart
     finally:
         async with db.engine.begin() as conn:
