@@ -21,7 +21,7 @@ import httpx
 import structlog
 from pydantic import ValidationError
 
-from app.integrations.llm.port import (
+from aiep_agents.common.llm.port import (
     ChatRequest,
     ChatResult,
     LLMError,
@@ -137,6 +137,7 @@ class OpenRouterGateway:
             return _parse(result.content, schema), calls
         except (ValueError, ValidationError) as exc:
             first_error = _brief(exc)
+        log.info("structured_output_repair", schema=schema.__name__, error=first_error[:300])
         repair = ChatRequest(
             messages=[
                 *req.messages,
@@ -153,12 +154,18 @@ class OpenRouterGateway:
             json_schema=json_schema,
             schema_name=req.schema_name,
         )
-        result = await self.chat(repair)
+        try:
+            result = await self.chat(repair)
+        except LLMError as exc:
+            exc.calls = [*calls, *exc.calls]
+            raise
         calls.append(result)
         try:
             return _parse(result.content, schema), calls
         except (ValueError, ValidationError) as exc:
-            raise StructuredOutputError(f"invalid {schema.__name__} after repair: {_brief(exc)}") from exc
+            raise StructuredOutputError(
+                f"invalid {schema.__name__} after repair: {_brief(exc)}", calls=calls
+            ) from exc
 
     # ------------------------------------------------------------------ HTTP core
 

@@ -159,28 +159,64 @@ Install Docker Desktop (WSL2 backend), confirm the open decisions, then start Ph
 1. ~~Open and merge the PRs~~: #1 and #2 merged 2026-12-18, CI green on `main`.
 2. Phase 3 (OpenRouter + Supervisor) needs the **model slugs and budget** decision.
 
-## 2026-12-18 — Phase 3 (in progress): OpenRouter + Supervisor
+## 2026-12-18 — Phase 3: OpenRouter + Supervisor
 
-**Branch:** `phase-3/supervisor` (from `main` after Phases 1–2 merged). **Models:** free OpenRouter models only (see decisions.md).
+**Branch:** `phase-3/supervisor`. **Models:** free OpenRouter models only (see decisions.md).
+**Status:** ✅ Steps 1–5 complete. The full lifecycle was verified live on the Docker stack (home machine), with the real Supervisor container replaced by the same agent code running a **scripted LLM**. **Pending: one real run on free OpenRouter models**, which needs the owner's key.
 
-### Step 1 delivered: LLM gateway
-- `app/integrations/llm/port.py`: `LLMGateway` protocol, `ChatRequest`/`ChatResult`, typed errors (`PaidModelRefused`, `BudgetExceeded`, `StructuredOutputError`).
-- `app/integrations/llm/openrouter.py`:
-  - Native `models` fallback chain.
-  - Exact cost via `usage.include`.
-  - Retries on 408/429/5xx/transport errors, honouring Retry-After; errors inside a 200 body and empty completions are retried.
-  - Clear messages for 401, 402, 429 and the free-model privacy-policy 404.
-  - Free-only guard; structured output with repair.
-- `app/services/llm_usage.py`: `ensure_budget` and `record_llm_calls` (`llm_calls` rows, atomic roll-up into the execution and `projects.spent_usd`, `agent.llm_call.completed` / `budget.exceeded` events).
-- Settings: `LLM_ALLOW_PAID`, model and fallback slugs (comma-separated). The OpenRouter key is redacted from logs.
+### Home machine environment (2026-12-18, session 2)
+- Windows 11, Python 3.14.7 (`py`, no `python` on PATH), Node 24.14 / npm 11.9, Docker Desktop 29.2.1 (CLI on PATH, daemon started on demand). Ports 80/8080/8081 free; `HTTP_PORT=8080` kept for parity with the office machine.
+- **Smart App Control is on.** It blocks freshly downloaded unsigned native modules (SQLAlchemy's Cython extension, mypyc-compiled mypy, rolldown's `.node`, libpq). Workarounds that leave the OS policy alone are in decisions.md. PostgreSQL tests run in a Linux container.
+- Checkout health before any change: backend 116 passed / 4 skipped, frontend 3 passed, lint/type/build clean. New `.env` with fresh secrets. Stack up, OpenProject healthy in ~90 s, `bootstrap.sh` OK, smoke OK, `openproject_two_way.py` OK, live OpenProject test 1 passed.
 
-### Test results
+### Step 1 (previous session): LLM gateway
+`OpenRouterGateway` (fallback chain, retries, free-only guard, structured output + repair, exact cost). **Moved to `agents/aiep_agents/common/llm/`** in step 2 (agents call LLMs; the platform records reported usage).
+
+### Steps 2–5 delivered
+- **`contracts/` (`aiep-contracts`)**: A2A v0.3 subset (Agent Card, Message/Part/Task/Artifact, JSON-RPC), `SkillRequest`/`SkillResult`/`SkillFailure`/`LLMUsage`, Supervisor schemas (`RequirementAnalysis`, `SRS`, `WorkPlan` with validators: unique ids, resolvable refs, no parent/child deps, no cycles, ≤ 60 items).
+- **Agent framework (`agents/aiep_agents/common`)**: `BaseAgent` (skill registry, Agent Card, input validation, `MeteredGateway` per request that enforces the orchestrator's cost limit and keeps usage on failure), A2A JSON-RPC server (`message/send` blocking and non-blocking, `tasks/get`, `tasks/cancel`, `messageId` dedupe, bearer auth, public card), versioned prompt loader with strict rendering and untrusted-data fencing, JSON logging with secret scrubbing.
+- **Supervisor agent**: skills `requirements.analyze`, `srs.generate` (with revision from reviewer feedback), `plan.decompose`. Prompts in `prompts/<skill>/v1.md`. Runs as the `supervisor-agent` service (no tools network). Starts without a key and reports a clear error per call.
+- **Platform**:
+  - `AgentClient` port + `A2AHttpClient` (retries transport/5xx with the same `messageId`).
+  - Agent registry from `AGENT_REGISTRY_URLS` (cards → `agent_definitions`, skill-based routing).
+  - `run_skill` records `agent_executions` (attempt N), `a2a_tasks` + outbound/inbound `a2a_messages` summaries, `llm_calls` and cost roll-ups, and events.
+  - `ArtifactStore` port + local-volume adapter.
+  - Approvals service (human-only decisions, `changes_requested`).
+  - Migration `0003`: run bookkeeping, `queued`, `changes_requested`, `analysis`/`plan` artifact kinds.
+- **LangGraph lifecycle graph v1** (`app/workflows/`):
+  - Nodes: intake → analyze → srs → **srs_approval interrupt** → op_project → plan → done.
+  - Request-changes loop (bounded); reject blocks the project.
+  - In-node retries for transient agent failures; failed runs retry from the checkpoint.
+  - `plan.applied` marker for idempotent replay.
+  - PostgreSQL checkpointer (schema `lg`). Dispatcher, run job, stale-run recovery and registry refresh are worker cron jobs.
+- **API**: workflow status/retry, approvals (list/get/decide), agents, executions (+ detail), artifacts (+ content). Project creation queues the workflow.
+- **UI**:
+  - Project page: workflow stage tracker (waiting-for link, error, retry), SRS viewer, plan preview tabs.
+  - **Approval Center**: SRS review with approve / request changes (comment required) / reject. Hidden for non-approvers.
+  - **Agent Control Center v1**: agents from their cards with model and skills; executions with status, attempt, model, tokens, cost, duration and errors; per-execution LLM calls and A2A trail.
+- **Deploy/CI**: backend and agents images built with the `contracts` extra build context. `supervisor-agent` is a default service. Shared `artifacts` volume. CI gains an `agents` job. New env: `AGENT_A2A_TOKEN`, `AGENT_REGISTRY_URLS`, `WORKFLOW_AUTOSTART`, `SRS_APPROVAL_REQUIRED`, `SRS_MAX_REVISIONS`, `ARTIFACTS_DIR`.
+
+### Test results (home machine)
 | Check | Result |
 |---|---|
-| `pytest` backend | **116 passed, 4 skipped** (21 new gateway/usage tests) |
-| ruff, format, mypy | pass |
-| **Live OpenRouter** (`tests/integration/test_openrouter_live.py`) | **NOT RUN**: needs the owner's free OpenRouter key |
+| Backend `pytest` | **142 passed, 4 skipped** (skips: 2 PG + workflow-on-PG, which run in CI/container; live OpenProject needs env) |
+| New backend coverage | workflow graph end to end (22: happy path, request changes, reject, revision limit, approver-only, not-waiting 409, failure + retry from checkpoint, in-node retry, agent unreachable, budget guard, remaining budget passed, no agent, plan replay ×2, approval replay, run lock, exclusive claim, stale recovery), A2A client/stores/registry/agents API (21), usage accounting (4) |
+| Agents `pytest` | **50 passed, 2 skipped** (live OpenRouter tests): A2A server (card, auth, blocking/non-blocking, dedupe, cancel, JSON-RPC errors, failure usage), skills, metering, golden prompt files, contract validators, gateway (moved) |
+| ruff / format / mypy --strict | pass (backend, agents, contracts) |
+| `alembic upgrade/check/downgrade` (SQLite) incl. new CHECK values | pass |
+| Frontend vitest | **7 passed** (+4: SRS review and change request, approver-only buttons, agents/executions, workflow retry). eslint, tsc, build pass |
+| Live: migration 0003 on PostgreSQL 16 (stack) | ✅ |
+| Live: worker uses `AsyncPostgresSaver`, `lg.*` tables created; registry discovered `supervisor-agent` over A2A | ✅ |
+| Live: real supervisor without a key → run `failed` with "OPENROUTER_API_KEY is not set…", execution recorded | ✅ |
+| Live: `deploy/e2e/phase3_lifecycle.py --restart-worker` with `stub_supervisor.py` (real agent code, scripted LLM): requirement → analysis + SRS over A2A → approval interrupt → **worker restarted** → approve → plan → 7 tasks → 7 OpenProject work packages (2 epics, 3 stories, 2 tasks, 5 parent links), 3 executions with usage | ✅ |
+| PostgreSQL integration (`test_postgres.py` + `test_workflow_postgres.py`, Linux container + throwaway postgres:16) | ✅ **3 passed**: append-only trigger, CHECK constraints (incl. 0003 values), and the **workflow survives a worker restart**: interrupt on worker 1, decision with no worker running, completion on worker 2 with a fresh pool, nothing redone |
+| **Real free-model run** (`agents/tests/integration/test_supervisor_live.py`, `phase3_lifecycle.py` against the real agent) | **NOT RUN**: needs `OPENROUTER_API_KEY` |
+
+### Phase 3 exit criterion
+"A real requirement produces an SRS artifact and a work-package tree in OpenProject, and the costs are recorded": **met end to end with a scripted LLM**. The real-model run is a one-command check once the key is in `.env` (see Next).
 
 ### Next
-1. Owner: create a free key, put it in `.env` as `OPENROUTER_API_KEY`, and enable free endpoints at openrouter.ai/settings/privacy. Then run the live test.
-2. Phase 3 steps 2–5: agent framework, Supervisor skills (requirements → SRS → plan), LangGraph stages 1–4, UI.
+1. Owner: put the free key in `.env` (`OPENROUTER_API_KEY`), enable free endpoints at openrouter.ai/settings/privacy, `docker compose ... up -d supervisor-agent`, then:
+   - `cd agents && OPENROUTER_TEST_API_KEY=<key> .venv/Scripts/python -m pytest -m integration -s`
+   - `python deploy/e2e/phase3_lifecycle.py .env`
+2. Phase 4: Engineering Agent + async A2A (non-blocking send, push callbacks, reconciler), architecture stages 5–7.

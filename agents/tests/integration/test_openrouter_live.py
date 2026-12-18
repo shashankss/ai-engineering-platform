@@ -10,9 +10,9 @@ import os
 import pytest
 from pydantic import BaseModel
 
-from app.core.config import Settings
-from app.integrations.llm.openrouter import OpenRouterGateway, is_free_model
-from app.integrations.llm.port import ChatRequest, Message
+from aiep_agents.common.config import AgentSettings
+from aiep_agents.common.llm.openrouter import OpenRouterGateway, is_free_model
+from aiep_agents.common.llm.port import ChatRequest, Message
 
 KEY = os.environ.get("OPENROUTER_TEST_API_KEY")
 
@@ -29,7 +29,7 @@ class Echo(BaseModel):
 
 async def test_free_supervisor_model_structured_round_trip() -> None:
     assert KEY
-    s = Settings()
+    s = AgentSettings()
     gw = OpenRouterGateway(KEY, base_url=s.openrouter_base_url, allow_paid=False, max_attempts=3)
     try:
         req = ChatRequest(

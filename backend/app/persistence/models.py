@@ -380,14 +380,24 @@ class TestRun(UUIDPKMixin, TimestampMixin, Base):
 
 class WorkflowRun(UUIDPKMixin, TimestampMixin, Base):
     __tablename__ = "workflow_runs"
-    __table_args__ = (Index("ix_workflow_runs_project_id", "project_id"),)
+    __table_args__ = (
+        Index("ix_workflow_runs_project_id", "project_id"),
+        Index("ix_workflow_runs_status", "status"),
+    )
 
     project_id: Mapped[uuid.UUID] = _fk("projects.id")
     graph_name: Mapped[str] = mapped_column(String(120))
     thread_id: Mapped[str] = mapped_column(String(200), unique=True)
-    status: Mapped[WorkflowStatus] = mapped_column(enum_text(WorkflowStatus), default=WorkflowStatus.RUNNING)
+    status: Mapped[WorkflowStatus] = mapped_column(enum_text(WorkflowStatus), default=WorkflowStatus.QUEUED)
     current_node: Mapped[str | None] = mapped_column(String(120))
     pending_interrupt: Mapped[dict[str, Any] | None] = mapped_column()
+    # Set together with status=queued when a human decision resumes an interrupted run.
+    resume_payload: Mapped[dict[str, Any] | None] = mapped_column()
+    outcome: Mapped[str | None] = mapped_column(String(64))
+    error: Mapped[str | None] = mapped_column(Text)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    started_at: Mapped[datetime | None] = mapped_column(TZ)
+    finished_at: Mapped[datetime | None] = mapped_column(TZ)
 
 
 class Approval(UUIDPKMixin, TimestampMixin, Base):

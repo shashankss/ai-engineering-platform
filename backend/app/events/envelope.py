@@ -46,6 +46,7 @@ EVENT_TYPES: frozenset[str] = frozenset(
         "requirement.submitted",
         "requirement.analysed",
         "requirement.approved",
+        "plan.applied",
         "task.created",
         "task.updated",
         "task.status_changed",

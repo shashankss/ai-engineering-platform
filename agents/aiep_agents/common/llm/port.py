@@ -51,10 +51,20 @@ class ChatResult:
 
 
 class LLMError(Exception):
-    def __init__(self, message: str, *, status: int | None = None, retryable: bool = False) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        status: int | None = None,
+        retryable: bool = False,
+        calls: list[ChatResult] | None = None,
+    ) -> None:
         super().__init__(message)
         self.status = status
         self.retryable = retryable
+        # Calls that completed before the failure (e.g. the first try of a structured request), so their
+        # usage is still recorded.
+        self.calls: list[ChatResult] = list(calls or [])
 
 
 class PaidModelRefused(LLMError):
@@ -62,7 +72,7 @@ class PaidModelRefused(LLMError):
 
 
 class BudgetExceeded(LLMError):
-    """The project's LLM budget would be exceeded."""
+    """The cost limit passed by the orchestrator (what is left of the project budget) is used up."""
 
 
 class StructuredOutputError(LLMError):

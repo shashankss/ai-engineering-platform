@@ -57,3 +57,32 @@ select { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; 
 .op-status { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 a.badge { text-decoration: none; }
 @media (max-width: 760px) { .task-row { grid-template-columns: 1fr auto; } .add-task { grid-template-columns: 1fr; } }
+
+/* Phase 3: workflow, approvals, agents, SRS/plan */
+.stages { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 10px 0; counter-reset: stage; }
+.stages li { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); font-size: 13px; color: var(--muted); }
+.stages li.done { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
+.stages li.now { color: var(--accent); border-color: var(--accent); font-weight: 600; }
+.stages li.now.failed { color: var(--bad); border-color: var(--bad); }
+.split { display: grid; grid-template-columns: minmax(240px, 1fr) 2.4fr; gap: 16px; align-items: start; }
+@media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
+.approval-list { list-style: none; padding: 0; margin: 0; }
+.approval-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--border); }
+.approval-list li.selected { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.decision { display: grid; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px; }
+.decision .buttons { display: flex; gap: 8px; }
+button.danger { background: var(--bad); }
+.grid { width: 100%; border-collapse: collapse; font-size: 14px; }
+.grid td, .grid th { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.ac-list { padding-left: 18px; font-size: 14px; } .ac-list li { margin-bottom: 6px; }
+.srs h3 { margin-top: 0; } .srs h4 { margin: 16px 0 6px; }
+.small { font-size: 12px; }
+.prio-must { background: color-mix(in srgb, var(--bad) 15%, transparent); }
+.prio-should { background: color-mix(in srgb, var(--warn) 15%, transparent); }
+.plan-tree, .plan-tree ul { list-style: none; padding-left: 18px; font-size: 14px; } .plan-tree { padding-left: 0; }
+.plan-tree li { padding: 3px 0; }
+.tabs { display: flex; gap: 6px; }
+.agents { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 14px; margin: 8px 0; } .facts dt { color: var(--muted); } .facts dd { margin: 0; }
+.skills { display: flex; flex-wrap: wrap; gap: 6px; }
+.detail-row td { background: color-mix(in srgb, var(--border) 30%, transparent); }

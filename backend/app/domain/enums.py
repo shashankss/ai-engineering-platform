@@ -113,7 +113,9 @@ class ToolDecision(StrEnum):
 
 
 class ArtifactKind(StrEnum):
+    ANALYSIS = "analysis"
     SRS = "srs"
+    PLAN = "plan"
     ARCHITECTURE = "architecture"
     SCHEMA = "schema"
     API_SPEC = "api_spec"
@@ -162,12 +164,14 @@ class ApprovalType(StrEnum):
 class ApprovalStatus(StrEnum):
     PENDING = "pending"
     APPROVED = "approved"
+    CHANGES_REQUESTED = "changes_requested"
     REJECTED = "rejected"
     EXPIRED = "expired"
     CANCELLED = "cancelled"
 
 
 class WorkflowStatus(StrEnum):
+    QUEUED = "queued"  # waiting for a worker (new, resumed after a decision, or retried)
     RUNNING = "running"
     INTERRUPTED = "interrupted"
     COMPLETED = "completed"
@@ -198,3 +202,9 @@ class WebhookStatus(StrEnum):
 class ExternalSystem(StrEnum):
     OPENPROJECT = "openproject"
     GITHUB = "github"
+
+
+class ApprovalDecision(StrEnum):
+    APPROVE = "approve"
+    REQUEST_CHANGES = "request_changes"
+    REJECT = "reject"

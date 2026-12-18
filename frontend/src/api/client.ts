@@ -1,4 +1,5 @@
 import type {
+  Agent, Approval, ApprovalDecision, Artifact, Execution, ExecutionDetail, WorkflowRun,
   Dependency, Page, PortfolioOverview, Priority, Problem, Project, ProjectDetail, Task, TaskBoard, TaskKind, TaskStatus,
   TimelineEvent, User,
 } from "./types";
@@ -60,4 +61,21 @@ export const api = {
   addDependency: (taskId: string, dependsOn: string, relation: "blocks" | "follows" = "blocks") =>
     request<Dependency>(`/tasks/${taskId}/dependencies`, { method: "POST", body: JSON.stringify({ depends_on_task_id: dependsOn, relation }) }),
   syncNow: (projectId: string) => request<{ status: string }>(`/projects/${projectId}/openproject/sync`, { method: "POST" }),
+  workflow: (projectId: string) => request<WorkflowRun | null>(`/projects/${projectId}/workflow`),
+  retryWorkflow: (projectId: string) => request<WorkflowRun>(`/projects/${projectId}/workflow/retry`, { method: "POST" }),
+  approvals: (params: { status?: string; project_id?: string } = {}) => {
+    const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
+    return request<Approval[]>(`/approvals?${q}`);
+  },
+  approval: (id: string) => request<Approval>(`/approvals/${id}`),
+  decide: (id: string, decision: ApprovalDecision, comment: string) =>
+    request<Approval>(`/approvals/${id}/decision`, { method: "POST", body: JSON.stringify({ decision, comment: comment || null }) }),
+  agents: () => request<Agent[]>("/agents"),
+  executions: (params: { project_id?: string; status?: string } = {}) => {
+    const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
+    return request<Execution[]>(`/executions?${q}`);
+  },
+  execution: (id: string) => request<ExecutionDetail>(`/executions/${id}`),
+  artifacts: (projectId: string, kind?: string) => request<Artifact[]>(`/projects/${projectId}/artifacts${kind ? `?kind=${kind}` : ""}`),
+  artifactContent: <T,>(id: string) => request<T>(`/artifacts/${id}/content`),
 };

@@ -22,6 +22,7 @@ from app.domain.schemas import (
 )
 from app.persistence.models import IdempotencyRecord
 from app.services import projects as svc
+from app.services import workflows as wf_svc
 
 router = APIRouter(tags=["projects"])
 
@@ -51,6 +52,7 @@ async def create_project(
             )
 
     project, _req = await svc.create_project(session, principal, body, settings.default_project_budget_usd)
+    run = wf_svc.enqueue_run(session, project.id, principal) if settings.workflow_autostart else None
     out = ProjectOut.model_validate(project)
     if idempotency_key:
         session.add(
@@ -64,7 +66,9 @@ async def create_project(
         )
     await svc.commit_or_conflict(session, "Concurrent request conflict (slug or Idempotency-Key); retry")
     response.headers["Location"] = f"/api/v1/projects/{project.id}"
-    # Phase 3 enqueues the lifecycle workflow here and returns workflow_run_id/status_url.
+    if run is not None:  # the worker picks the queued run up within seconds
+        response.headers["X-Workflow-Run-Id"] = str(run.id)
+        response.headers["X-Workflow-Status-Url"] = f"/api/v1/projects/{project.id}/workflow"
     return out
 
 

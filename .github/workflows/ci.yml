@@ -22,9 +22,21 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip, cache-dependency-path: backend/pyproject.toml }
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ../contracts -e ".[dev]"
       - run: ruff check . && ruff format --check .
       - run: mypy app
+      - run: pytest -q -rs
+
+  agents:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: agents } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: agents/pyproject.toml }
+      - run: pip install -e ../contracts -e ".[dev]"
+      - run: ruff check . ../contracts && ruff format --check . ../contracts
+      - run: mypy aiep_agents ../contracts/aiep_contracts tests
       - run: pytest -q -rs
 
   frontend:

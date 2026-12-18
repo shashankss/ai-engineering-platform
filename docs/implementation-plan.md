@@ -25,7 +25,7 @@ Each phase ends with: tests run → results logged in `docs/progress.md` → nex
 - **Tests:** unit with recorded HAL fixtures. **Real integration test** against the Compose OpenProject: create project → work packages → relation → status update → webhook round-trip.
 - **Exit:** a manually created plan syncs both ways without duplicates after a forced retry.
 
-## Phase 3 — OpenRouter + Supervisor Agent
+## Phase 3 — OpenRouter + Supervisor Agent ✅ (live-verified with a scripted LLM; real free-model run pending the owner's key)
 1. `LLMGateway` + `OpenRouterGateway` (retries, fallback models, structured output, usage/cost capture, budget guard).
 2. Agent framework `agents/common`: `BaseAgent`, A2A server wrapper, Agent Card, execution recording.
 3. Supervisor skills: `requirements.analyze`, `srs.generate`, `plan.decompose`, with versioned prompts in `agents/supervisor/prompts/`.

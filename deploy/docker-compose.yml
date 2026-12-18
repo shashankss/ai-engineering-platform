@@ -3,13 +3,17 @@
 name: aiep
 
 x-backend: &backend
-  build: ../backend
+  build:
+    context: ../backend
+    additional_contexts: { contracts: ../contracts }
   env_file: ../.env
   restart: unless-stopped
   environment:
     DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
     REDIS_URL: redis://redis:6379/0
     OPENPROJECT_URL: http://openproject:80
+    ARTIFACTS_DIR: /data/artifacts
+  volumes: ["artifacts:/data/artifacts"]
   networks: [core]
 
 networks:
@@ -25,6 +29,7 @@ volumes:
   opdata: {}
   oppgdata: {}
   workspaces: {}
+  artifacts: {}       # local artifact store until the S3-compatible store is chosen
 
 services:
   # ---------------------------------------------------------------- Phase 1 (default)
@@ -69,6 +74,7 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
+      supervisor-agent: { condition: service_started }
 
   postgres:
     image: postgres:16
@@ -130,18 +136,24 @@ services:
       - oppgdata:/var/openproject/pgdata
     networks: [core]
 
-  # ---------------------------------------------------------------- Phase 3-5 (build contexts added then)
+  # ---------------------------------------------------------------- Phase 3: Supervisor agent (A2A)
   supervisor-agent:
-    profiles: [agents, full]
-    build: ../agents
-    command: ["python", "-m", "agents.supervisor"]
+    build:
+      context: ../agents
+      additional_contexts: { contracts: ../contracts }
+    command: ["python", "-m", "aiep_agents.supervisor"]
     env_file: ../.env
+    environment:
+      AGENT_PUBLIC_URL: http://supervisor-agent:8080
+    restart: unless-stopped
     networks: [core]            # no tools network: the supervisor has no tool access
+
+  # ---------------------------------------------------------------- Phase 4-5 (build contexts added then)
 
   engineering-agent:
     profiles: [agents, full]
     build: ../agents
-    command: ["python", "-m", "agents.engineering"]
+    command: ["python", "-m", "aiep_agents.engineering"]
     env_file: ../.env
     networks: [core, tools]
 

@@ -108,7 +108,9 @@ class TestProjects:
         async with db.sessionmaker() as s:
             assert (await s.scalar(select(Requirement.raw_text))) == REQ
         evs = await events(db)
-        assert evs[-2:] == ["project.created", "requirement.submitted"]
+        # The lifecycle workflow is queued in the same transaction (the worker picks it up).
+        assert evs[-3:] == ["project.created", "requirement.submitted", "workflow.started"]
+        assert r.headers["x-workflow-status-url"] == f"/api/v1/projects/{data['id']}/workflow"
 
     async def test_default_budget_applied(self, client: AsyncClient, admin_headers: dict[str, str]) -> None:
         r = await client.post("/api/v1/projects", json=body(), headers=admin_headers)
@@ -163,7 +165,11 @@ class TestProjects:
         assert d["latest_requirement"]["revision"] == 1
         assert d["summary"] == {"tasks_by_status": {}, "pending_approvals": 0, "active_executions": 0}
         t = (await client.get(f"/api/v1/projects/{pid}/timeline", headers=admin_headers)).json()
-        assert [e["event_type"] for e in t["items"]] == ["requirement.submitted", "project.created"]
+        assert [e["event_type"] for e in t["items"]] == [
+            "workflow.started",
+            "requirement.submitted",
+            "project.created",
+        ]
 
     async def test_missing_project_404(self, client: AsyncClient, admin_headers: dict[str, str]) -> None:
         r = await client.get("/api/v1/projects/00000000-0000-0000-0000-000000000000", headers=admin_headers)

@@ -21,6 +21,11 @@ export function useLiveEvents(projectId?: string, max = 50) {
         setEvents((prev) => [e, ...prev].slice(0, max));
         void qc.invalidateQueries({ queryKey: ["projects"] });
         void qc.invalidateQueries({ queryKey: ["overview"] });
+        if (/^(approval|workflow|agent|a2a|artifact|requirement|plan)\./.test(e.event_type)) {
+          void qc.invalidateQueries({ queryKey: ["approvals"] });
+          void qc.invalidateQueries({ queryKey: ["agents"] });
+          void qc.invalidateQueries({ queryKey: ["executions"] });
+        }
         if (e.project_id) void qc.invalidateQueries({ queryKey: ["project", e.project_id] });
       },
     });

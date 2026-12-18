@@ -4,6 +4,8 @@ Status: **Partially implemented (Phase 1)**: health, auth, projects (create/list
 
 Phase 2 additions: `GET/POST /projects/{id}/tasks` (the GET returns `{tasks, dependencies, openproject_url}`), `GET/PATCH /tasks/{id}` (`If-Match: <version>` → 412), `POST /tasks/{id}/dependencies` (400 on cycles, 409 on duplicates), `POST /projects/{id}/openproject/sync` (re-marks items for push and clears permanent errors), `POST /webhooks/openproject` (`X-OP-Signature` HMAC → 401, duplicate body → 200, otherwise 202). `GET /projects/{id}` now includes `openproject: {enabled, project_id, url, synced_at, sync_pending, error}`.
 
+Phase 3 additions: `GET /projects/{id}/workflow` (latest run: status, current_node, pending_interrupt, outcome, error), `POST /projects/{id}/workflow/retry` (failed → queued, continues from the checkpoint; 409 otherwise; starts a run if none), `GET /approvals?status=&type=&project_id=`, `GET /approvals/{id}`, `POST /approvals/{id}/decision` (`approve|request_changes|reject`; human approvers only; `request_changes` needs a comment; 409 if already decided or the workflow is not waiting), `GET /agents`, `GET /executions?project_id=&agent=&status=`, `GET /executions/{id}` (LLM calls, A2A task + message summaries), `GET /projects/{id}/artifacts?kind=`, `GET /artifacts/{id}`, `GET /artifacts/{id}/content`. `POST /projects` queues the lifecycle workflow and returns `X-Workflow-Run-Id` / `X-Workflow-Status-Url`. New events: `plan.applied`. A2A skill payloads: `contracts/aiep_contracts/skills.py`.
+
 Phase 1 notes:
 - `POST /auth/login` returns `{access_token, token_type, expires_in}`, and `GET /auth/me` returns the current user.
 - Money fields (`budget_usd`, `spent_usd`) are serialised as 2-decimal strings.

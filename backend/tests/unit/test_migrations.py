@@ -34,6 +34,14 @@ def test_upgrade_matches_models_and_downgrades(tmp_path: Path) -> None:
         diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
         assert diff == [], f"models and migrations differ: {diff}"
         tables = set(inspect(conn).get_table_names())
+        # 0003 swapped enum CHECK constraints: the new values must really be allowed.
+        ddl = {
+            name: sql
+            for name, sql in conn.exec_driver_sql("SELECT name, sql FROM sqlite_master WHERE type='table'")
+        }
+        assert "'queued'" in ddl["workflow_runs"]
+        assert "'changes_requested'" in ddl["approvals"]
+        assert "'plan'" in ddl["artifacts"]
     assert set(Base.metadata.tables) <= tables
 
     command.downgrade(cfg, "base")
