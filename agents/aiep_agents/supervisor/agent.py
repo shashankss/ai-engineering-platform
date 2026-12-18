@@ -1,4 +1,5 @@
-"""The Supervisor agent: requirement analysis, SRS and work-plan generation.
+"""The Supervisor agent: requirement analysis, SRS and work plan; reviews of designs, pull requests (diff
+given as data) and the final deliverable.
 
 The Supervisor only *decides*: it returns structured documents. The platform's workflow writes them to the
 artifact store and OpenProject and asks humans for approval. It has no tools and no repository access.
@@ -10,6 +11,14 @@ import json
 from pathlib import Path
 
 from aiep_contracts.engineering import SKILL_ARCH_VALIDATE, ArchitectureReview, ValidateInput
+from aiep_contracts.quality import (
+    SKILL_CODE_REVIEW,
+    SKILL_DELIVERABLE,
+    CodeReview,
+    CodeReviewInput,
+    DeliverableInput,
+    DeliverableReport,
+)
 from aiep_contracts.supervisor import (
     SKILL_ANALYZE,
     SKILL_PLAN,
@@ -28,8 +37,23 @@ from aiep_agents.common.llm.port import ChatRequest, LLMGateway, Message
 from aiep_agents.common.prompts import PromptTemplate, load_prompt, untrusted
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
-PROMPT_VERSIONS = {SKILL_ANALYZE: "v1", SKILL_SRS: "v1", SKILL_PLAN: "v1", SKILL_ARCH_VALIDATE: "v1"}
-MAX_TOKENS = {SKILL_ANALYZE: 2_000, SKILL_SRS: 8_000, SKILL_PLAN: 8_000, SKILL_ARCH_VALIDATE: 4_000}
+PROMPT_VERSIONS = {
+    SKILL_ANALYZE: "v1",
+    SKILL_SRS: "v1",
+    SKILL_PLAN: "v1",
+    SKILL_ARCH_VALIDATE: "v1",
+    SKILL_CODE_REVIEW: "v1",
+    SKILL_DELIVERABLE: "v1",
+}
+MAX_TOKENS = {
+    SKILL_ANALYZE: 2_000,
+    SKILL_SRS: 8_000,
+    SKILL_PLAN: 8_000,
+    SKILL_ARCH_VALIDATE: 4_000,
+    SKILL_CODE_REVIEW: 4_000,
+    SKILL_DELIVERABLE: 6_000,
+}
+DIFF_BUDGET = 60_000  # characters of patch text sent for review
 
 
 def _json(model: BaseModel) -> str:
@@ -69,13 +93,49 @@ def render_validate(t: PromptTemplate, i: ValidateInput) -> list[Message]:
     )
 
 
+def _diff(i: CodeReviewInput) -> str:
+    parts: list[str] = []
+    used = 0
+    for f in i.files:
+        head = f"--- {f.filename} ({f.status}, +{f.additions} -{f.deletions})"
+        body = f.patch if used + len(f.patch) <= DIFF_BUDGET else "(patch omitted: diff budget reached)"
+        used += len(body)
+        parts.append(f"{head}\n{body}")
+    return "\n\n".join(parts) or "(no file changes)"
+
+
+def render_review(t: PromptTemplate, i: CodeReviewInput) -> list[Message]:
+    task = [f"{i.task.ref} {i.task.title}".strip(), "", i.task.description or "(no description)"]
+    if i.task.acceptance_criteria:
+        task += ["", "Acceptance criteria:", *(f"- {c}" for c in i.task.acceptance_criteria)]
+    return t.render(
+        task=untrusted("task", "\n".join(task)),
+        pull_request=untrusted("pull_request", f"{i.pr_title}\n{i.pr_url}".strip() or "(untitled)"),
+        diff=untrusted("diff", _diff(i)),
+        ci=untrusted("ci", json.dumps(i.ci, ensure_ascii=False)) if i.ci else "No CI result.",
+        tests_summary=untrusted("tests_summary", i.tests_summary) if i.tests_summary else "No test summary.",
+        implementation_summary=untrusted("implementation_summary", i.implementation_summary)
+        if i.implementation_summary
+        else "No implementation summary.",
+    )
+
+
+def render_deliverable(t: PromptTemplate, i: DeliverableInput) -> list[Message]:
+    tasks = json.dumps([x.model_dump(mode="json") for x in i.tasks], ensure_ascii=False, indent=1)
+    return t.render(
+        srs=untrusted("srs", json.dumps(i.srs, ensure_ascii=False, indent=1)),
+        delivered_tasks=untrusted("delivered_tasks", tasks),
+    )
+
+
 class SupervisorAgent(BaseAgent):
     name = "supervisor-agent"
     description = (
         "Analyses requirements, writes the SRS with acceptance criteria, decomposes it into epics, stories "
-        "and tasks, and reviews the Engineering Agent's designs. Has no tool or repository access."
+        "and tasks, reviews the Engineering Agent's designs and pull requests, and validates the deliverable "
+        "against the SRS. Has no tool or repository access."
     )
-    version = "0.1.0"
+    version = "0.2.0"
 
     def __init__(self, gateway: LLMGateway, *, model: str, fallback_models: list[str] | None = None) -> None:
         super().__init__(gateway, model=model, fallback_models=fallback_models)
@@ -122,6 +182,27 @@ class SupervisorAgent(BaseAgent):
             )
         )
 
+        self.register(
+            SkillSpec(
+                SKILL_CODE_REVIEW,
+                "Review pull request",
+                "Review a PR diff against the task's acceptance criteria; approve or request changes.",
+                CodeReviewInput,
+                self._review,
+                tags=["review", "code"],
+            )
+        )
+        self.register(
+            SkillSpec(
+                SKILL_DELIVERABLE,
+                "Validate deliverable",
+                "Check the delivered tasks against the SRS and write release notes.",
+                DeliverableInput,
+                self._deliverable,
+                tags=["review", "release"],
+            )
+        )
+
     async def _ask[T: BaseModel](
         self, ctx: SkillContext, skill: str, messages: list[Message], schema: type[T]
     ) -> SkillOutput:
@@ -152,4 +233,17 @@ class SupervisorAgent(BaseAgent):
             SKILL_ARCH_VALIDATE,
             render_validate(self.prompts[SKILL_ARCH_VALIDATE], i),
             ArchitectureReview,
+        )
+
+    async def _review(self, ctx: SkillContext, i: CodeReviewInput) -> SkillOutput:
+        return await self._ask(
+            ctx, SKILL_CODE_REVIEW, render_review(self.prompts[SKILL_CODE_REVIEW], i), CodeReview
+        )
+
+    async def _deliverable(self, ctx: SkillContext, i: DeliverableInput) -> SkillOutput:
+        return await self._ask(
+            ctx,
+            SKILL_DELIVERABLE,
+            render_deliverable(self.prompts[SKILL_DELIVERABLE], i),
+            DeliverableReport,
         )

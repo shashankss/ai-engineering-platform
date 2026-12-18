@@ -189,6 +189,15 @@ def render_implement(t: PromptTemplate, i: DevInput) -> list[Message]:
     )
 
 
+def render_fix(t: PromptTemplate, i: DevInput) -> list[Message]:
+    feedback = untrusted(
+        "feedback", i.feedback or "(no details were given; run the tests to find the failure)"
+    )
+    return t.render(
+        branch=i.tools.branch, feedback=feedback, task=_task_block(i.task), design=_design_block(i)
+    )
+
+
 def render_tests(t: PromptTemplate, i: DevInput) -> list[Message]:
     summary = untrusted("implementation_summary", i.implementation_summary or "(no summary)")
     return t.render(
