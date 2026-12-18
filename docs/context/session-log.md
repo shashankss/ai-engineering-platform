@@ -52,7 +52,16 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
 - `main` now contains Phases 0–2. The phase branches remain on origin and can be deleted.
 - Started `phase-3/supervisor` from `main` (only this log entry so far).
 
-### Where to pick up next (updated after the Phase 2 live run)
+### 9. Owner: "delete the old phase branches", then "use free models"
+- Deleted the merged `phase-1/foundation` and `phase-2/openproject` branches (origin and local).
+- Free models: OpenRouter has no free OpenAI or Claude models. Chose GLM 5.3 (Supervisor) and Nemotron 3 Ultra (engineering), with fallbacks. See decisions.md.
+- Built Phase 3 step 1 (LLM gateway + budget/cost accounting): 116 passed. Live OpenRouter test waits on the owner's key.
+
+### Where to pick up next (Phase 3)
+1. If `OPENROUTER_API_KEY` is in `.env`: `cd backend && OPENROUTER_TEST_API_KEY=<key> .venv/Scripts/python -m pytest -m integration -k openrouter -s`.
+2. Continue Phase 3 steps 2–5 (implementation-plan.md).
+
+### (Superseded) Where to pick up next (after the Phase 2 live run)
 1. On a new machine: `cp .env.example .env` (fill in secrets), `docker compose -f deploy/docker-compose.yml --env-file .env up -d`, wait for OpenProject to be healthy (~3–5 min on first start), then run `bash deploy/openproject/bootstrap.sh`. The two `deploy/e2e` scripts re-verify sync.
 2. ~~Open and merge the Phase 1/2 PRs~~: done (#1, #2).
 3. Answer the model slugs/budget question, then start **Phase 3: OpenRouter + Supervisor agent** on branch `phase-3/supervisor`.

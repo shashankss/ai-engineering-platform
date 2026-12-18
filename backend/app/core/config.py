@@ -43,6 +43,15 @@ class Settings(BaseSettings):
     openproject_type_map: dict[str, str] = Field(default_factory=dict)
     openproject_priority_map: dict[str, str] = Field(default_factory=dict)
 
+    # LLM gateway (OpenRouter). Free models only unless LLM_ALLOW_PAID=true (owner's decision, 2026-12-18).
+    openrouter_api_key: SecretStr = SecretStr("")
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    llm_allow_paid: bool = False
+    supervisor_model: str = "z-ai/glm-5.3:free"
+    supervisor_fallback_models: str = "google/gemma-4-31b-it:free,openrouter/free"
+    engineering_model: str = "nvidia/nemotron-3-ultra-550b-a55b:free"
+    engineering_fallback_models: str = "z-ai/glm-5.3:free,openrouter/free"
+
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
     default_project_budget_usd: float = 25.0
 
@@ -68,6 +77,18 @@ class Settings(BaseSettings):
                 out[token] = name
         return out
 
+    @staticmethod
+    def _split(raw: str) -> list[str]:
+        return [m.strip() for m in raw.split(",") if m.strip()]
+
+    @property
+    def supervisor_fallbacks(self) -> list[str]:
+        return self._split(self.supervisor_fallback_models)
+
+    @property
+    def engineering_fallbacks(self) -> list[str]:
+        return self._split(self.engineering_fallback_models)
+
     @property
     def openproject_enabled(self) -> bool:
         return bool(self.openproject_url and self.openproject_api_key.get_secret_value())
@@ -79,6 +100,7 @@ class Settings(BaseSettings):
             *self.parsed_service_tokens().keys(),
             self.openproject_api_key.get_secret_value(),
             self.openproject_webhook_secret.get_secret_value(),
+            self.openrouter_api_key.get_secret_value(),
         ]
         if self.bootstrap_admin_password:
             vals.append(self.bootstrap_admin_password.get_secret_value())

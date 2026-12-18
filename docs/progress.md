@@ -158,3 +158,29 @@ Install Docker Desktop (WSL2 backend), confirm the open decisions, then start Ph
 ### Next recommended action
 1. ~~Open and merge the PRs~~: #1 and #2 merged 2026-12-18, CI green on `main`.
 2. Phase 3 (OpenRouter + Supervisor) needs the **model slugs and budget** decision.
+
+## 2026-12-18 — Phase 3 (in progress): OpenRouter + Supervisor
+
+**Branch:** `phase-3/supervisor` (from `main` after Phases 1–2 merged). **Models:** free OpenRouter models only (see decisions.md).
+
+### Step 1 delivered: LLM gateway
+- `app/integrations/llm/port.py`: `LLMGateway` protocol, `ChatRequest`/`ChatResult`, typed errors (`PaidModelRefused`, `BudgetExceeded`, `StructuredOutputError`).
+- `app/integrations/llm/openrouter.py`:
+  - Native `models` fallback chain.
+  - Exact cost via `usage.include`.
+  - Retries on 408/429/5xx/transport errors, honouring Retry-After; errors inside a 200 body and empty completions are retried.
+  - Clear messages for 401, 402, 429 and the free-model privacy-policy 404.
+  - Free-only guard; structured output with repair.
+- `app/services/llm_usage.py`: `ensure_budget` and `record_llm_calls` (`llm_calls` rows, atomic roll-up into the execution and `projects.spent_usd`, `agent.llm_call.completed` / `budget.exceeded` events).
+- Settings: `LLM_ALLOW_PAID`, model and fallback slugs (comma-separated). The OpenRouter key is redacted from logs.
+
+### Test results
+| Check | Result |
+|---|---|
+| `pytest` backend | **116 passed, 4 skipped** (21 new gateway/usage tests) |
+| ruff, format, mypy | pass |
+| **Live OpenRouter** (`tests/integration/test_openrouter_live.py`) | **NOT RUN**: needs the owner's free OpenRouter key |
+
+### Next
+1. Owner: create a free key, put it in `.env` as `OPENROUTER_API_KEY`, and enable free endpoints at openrouter.ai/settings/privacy. Then run the live test.
+2. Phase 3 steps 2–5: agent framework, Supervisor skills (requirements → SRS → plan), LangGraph stages 1–4, UI.

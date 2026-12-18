@@ -35,11 +35,14 @@ Format: date, decision, why. Add new entries at the bottom of each section.
 | 2026-12-18 | Platform forbids dependencies between a task and its ancestor/descendant | OpenProject rejects them as circular |
 | 2026-12-18 | Platform runs on `HTTP_PORT=8080` on the office machine | Port 80 is held by a Windows system process |
 | 2026-12-18 | MinIO moved to the optional `artifacts` profile. S3-compatible store choice deferred to Phase 3 | `minio/minio` image is no longer pullable |
+| 2026-12-18 | **Free OpenRouter models only** (owner: "use free models"). Supervisor `z-ai/glm-5.3:free` → fallbacks `google/gemma-4-31b-it:free`, `openrouter/free`. Engineering `nvidia/nemotron-3-ultra-550b-a55b:free` → `z-ai/glm-5.3:free`, `openrouter/free`. The gateway refuses paid slugs unless `LLM_ALLOW_PAID=true` | Owner's choice. OpenRouter has **no free OpenAI or Anthropic models** (checked the live catalogue: 17 free models), so the brief's "OpenAI Supervisor / Claude engineer" becomes "best free substitute", switchable by env |
+| 2026-12-18 | Picks: GLM 5.3 for the Supervisor (tools + structured output, 1M context). Nemotron 3 Ultra for engineering (largest free tool-calling model). Versioned slugs, not `~…-latest` aliases | Reproducible behaviour. Supervisor output must be JSON-schema validated |
+| 2026-12-18 | Structured output = `response_format` json_schema + local Pydantic validation + one repair round trip | Free models follow schemas loosely |
 
 ## Pending (need the owner's answer)
 
 1. ~~Docker host~~: Docker Desktop on the office machine (done 2026-12-18). Home machine: confirm when resuming.
 2. **GitHub auth**: GitHub App (recommended) or fine-grained PAT. Org or user account. A dedicated test repo for agent PRs.
-3. **Models**: exact OpenRouter slugs for the Supervisor (OpenAI) and the Engineering Agent (Claude). Monthly budget. *Blocks Phase 3.*
+3. ~~Models~~: free OpenRouter models (decided 2026-12-18). Budget is effectively $0. The `DEFAULT_PROJECT_BUDGET_USD` guard still applies if paid models are ever enabled.
 4. **Auth**: local accounts now and OIDC later? Single team or multi-tenant?
 5. **Artifact store** (by Phase 3): which S3-compatible image replaces `minio/minio` (e.g. a pinned MinIO build from another registry, SeaweedFS or Garage)?
