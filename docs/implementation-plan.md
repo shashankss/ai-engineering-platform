@@ -53,6 +53,7 @@ _Status (2026-12-18): built on `phase-5/github`; tool chain and sandbox isolatio
 - **Exit:** one OpenProject task becomes a real PR with passing CI on the test repo, and every tool call is audited.
 
 ## Phase 6 — QA, governance, observability
+_Status (2026-12-18): built on `phase-6/qa-governance`; OpenTelemetry tracing moved to Phase 7 (with the collector and Grafana). See docs/progress.md._
 1. QA gate: CI results + sandbox test runs → `test_runs`. Failures create `rework` tasks (OpenProject bugs) → `code.fix` loop (bounded) → escalation.
 2. Supervisor `code.review` / `deliverable.validate` with acceptance-criteria coverage.
 3. Full approval types (code review, security, release, deployment, intervention), expiry and notifications.
