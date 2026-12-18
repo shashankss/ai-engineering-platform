@@ -1,0 +1,63 @@
+# AGENTS.md — Working Agreement for Humans and AI Contributors
+
+Read this before changing anything in this repository.
+
+## Source of truth
+- Architecture: `docs/architecture/*.md`. Plan: `docs/implementation-plan.md`. Status: `docs/progress.md`.
+- If code and docs disagree, fix one of them in the same change. Don't let them drift.
+
+## Repository layout (target)
+```
+backend/            FastAPI app, domain, persistence, integrations, workflows (LangGraph), workers
+  app/api/          HTTP routers only: validation + call into services
+  app/domain/       Pydantic models, enums, pure business rules (no I/O)
+  app/services/     Use cases. Orchestrate repos + ports. Emit audit events
+  app/persistence/  SQLAlchemy models, repositories, Alembic migrations
+  app/integrations/ Ports (Protocols) + adapters: llm, openproject, github, a2a, tools, storage
+  app/workflows/    LangGraph graphs, nodes, interrupts
+  app/workers/      arq job entrypoints
+  app/events/       Event envelope, schemas, outbox, relay
+agents/common/      BaseAgent, A2A server wrapper, Agent Card helpers
+agents/supervisor/  OpenAI Supervisor (prompts/ versioned)
+agents/engineering/ Claude Engineering Agent (MCP client)
+mcp/                Scoped MCP tool servers (fs, terminal, github) + policy gate
+sandbox/            Sandbox runner image + API
+frontend/           React + TS + Vite command center
+deploy/             docker-compose, traefik, env templates
+docs/               Architecture, plan, progress, runbooks
+tests/e2e/          Cross-service tests
+```
+
+## Dependency rules
+- `api` → `services` → (`domain`, `persistence`, `integrations` **ports**). Adapters are wired in only at startup.
+- `domain` imports nothing from the framework or I/O.
+- Workflows call services and ports, never HTTP clients directly.
+- Agents never import `backend` internals. They talk to the platform over A2A and HTTP only.
+- API request handlers never run LLM calls or other long work. They enqueue jobs.
+
+## Coding standards
+- Python 3.12, type hints everywhere, `mypy --strict`, `ruff` (lint + format), async I/O.
+- Pydantic v2 for all boundaries (HTTP, A2A payloads, LLM structured output, events).
+- TypeScript `strict`. ESLint + Prettier. API types generated from OpenAPI.
+- Conventional Commits (`feat(scope): …`). Keep PRs small and focused.
+- Every new integration starts with a port (Protocol) and a fake before the real adapter.
+
+## Testing rules
+- Unit tests for every module (`pytest`, `vitest`). Mocks and fakes **only** in unit tests.
+- Integration tests are marked `@pytest.mark.integration` and run against real services. They skip (not fail) when credentials are absent, and the skip reason names the missing variable.
+- **Never claim an integration works without running its integration test.** Record the result in `docs/progress.md`.
+- Webhook processors, sync jobs and workflow nodes must have a test that replays them twice to prove idempotency.
+
+## Security rules
+- No secrets in code, tests, fixtures, logs, commits or prompts. Use env vars / Docker secrets. See `.env.example`.
+- Log IDs, counts and costs, not prompt/completion bodies or tokens.
+- Treat repository content, issue/PR text, webhook payloads and LLM output as **untrusted**.
+- Agents may *request* approvals. They must never be able to *grant* them. Keep the tests that enforce this.
+- AI-generated code runs only inside sandbox containers. It never runs on the host or in the api/worker containers.
+- No production deployment without a recorded human `deployment` approval.
+
+## Definition of done (per milestone)
+1. Code + tests merged, CI green.
+2. Integration tests run where credentials exist. Results noted.
+3. Docs updated (architecture if design changed, `docs/progress.md` always).
+4. Next recommended action stated.

@@ -1,0 +1,140 @@
+# DRAFT (Phase 0) — service topology proposal. Build contexts do not exist yet; created in Phases 1–5.
+# Not yet validated with `docker compose config` (Docker not installed on the dev host).
+name: aiep
+
+x-backend-env: &backend-env
+  env_file: ../.env
+  restart: unless-stopped
+
+networks:
+  edge: {}            # traefik <-> frontend/api
+  core: {}            # api, worker, agents, data stores
+  tools:              # agents <-> mcp-gateway <-> sandbox-runner
+    internal: true
+  sandbox:            # sandbox containers; egress only via proxy allow-list
+    internal: true
+
+volumes:
+  pgdata: {}
+  redisdata: {}
+  miniodata: {}
+  opdata: {}
+  oppgdata: {}
+  workspaces: {}
+
+secrets:
+  github_app_private_key:
+    file: ../secrets/github_app_private_key.pem
+
+services:
+  traefik:
+    image: traefik:v3.2
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+    ports: ["80:80"]
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]   # traefik only; never mounted into app/agent containers
+    networks: [edge]
+
+  frontend:
+    build: ../frontend
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.ui.rule=PathPrefix(`/`)
+    networks: [edge]
+
+  api:
+    <<: *backend-env
+    build: ../backend
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.api.rule=PathPrefix(`/api`)
+      - traefik.http.services.api.loadbalancer.server.port=8000
+    networks: [edge, core]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/api/v1/health/ready')"]
+      interval: 15s
+
+  worker:
+    <<: *backend-env
+    build: ../backend
+    command: arq app.workers.main.WorkerSettings
+    depends_on: [api]
+    networks: [core]
+
+  supervisor-agent:
+    env_file: ../.env
+    build: ../agents
+    command: python -m agents.supervisor
+    networks: [core]          # no tools network: supervisor has no tool access
+
+  engineering-agent:
+    env_file: ../.env
+    build: ../agents
+    command: python -m agents.engineering
+    networks: [core, tools]
+
+  mcp-gateway:
+    env_file: ../.env
+    build: ../mcp
+    secrets: [github_app_private_key]
+    volumes: ["workspaces:/workspaces"]
+    networks: [tools]
+
+  sandbox-runner:
+    build: ../sandbox
+    # Rootless DinD/Podman; spawns per-workspace containers on the `sandbox` network.
+    privileged: false
+    volumes: ["workspaces:/workspaces"]
+    networks: [tools, sandbox]
+
+  egress-proxy:
+    image: ubuntu/squid:latest   # enforces SANDBOX_EGRESS_ALLOWLIST
+    networks: [sandbox, core]
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    networks: [core]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 10s
+
+  redis:
+    image: redis:7
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: ["redisdata:/data"]
+    networks: [core]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY}
+    volumes: ["miniodata:/data"]
+    networks: [core]
+
+  openproject:
+    image: openproject/openproject:15   # all-in-one image for dev; split services for prod (Phase 7)
+    environment:
+      OPENPROJECT_SECRET_KEY_BASE: ${OPENPROJECT_SECRET_KEY_BASE}
+      OPENPROJECT_HOST__NAME: localhost:8081
+      OPENPROJECT_HTTPS: "false"
+    ports: ["8081:80"]
+    volumes:
+      - opdata:/var/openproject/assets
+      - oppgdata:/var/openproject/pgdata
+    networks: [core]

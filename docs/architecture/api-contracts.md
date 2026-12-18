@@ -1,0 +1,163 @@
+# API and Event Contracts
+
+Status: **Proposed (Phase 0)**. The OpenAPI spec will be generated from FastAPI and committed to `docs/api/openapi.json` in Phase 1.
+
+## 1. Conventions
+- Base path `/api/v1`. JSON bodies use `snake_case`. Timestamps are ISO-8601 UTC.
+- Auth: `Authorization: Bearer <JWT>` (session JWT for users, service JWT for agents/worker). OIDC is optional in Phase 7.
+- Pagination is cursor-based: `?limit=50&cursor=…` → `{ "items": [...], "next_cursor": "…" | null }`.
+- Errors use RFC 9457 problem+json: `{type, title, status, detail, instance, errors?[]}`.
+- Mutations accept an `Idempotency-Key` header (stored 24 h). Updates use `If-Match: <version>` → 412 on conflict.
+- Long-running actions return `202 Accepted` with `{ "workflow_run_id": …, "status_url": … }`.
+
+## 2. REST resources
+
+### Projects and requirements
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| POST | `/projects` | member | `{name, requirement_text, repo?: {mode: "create"\|"existing", full_name?}, budget_usd?}` → 202, starts the lifecycle workflow |
+| GET | `/projects` | viewer | filters: `status, health, owner` |
+| GET | `/projects/{id}` | viewer | Includes summary counts (tasks by status, pending approvals, spend) |
+| POST | `/projects/{id}/pause` · `/resume` · `/cancel` | member (owner) / admin | |
+| GET | `/projects/{id}/requirements` | viewer | Revisions |
+| POST | `/projects/{id}/requirements` | member | New revision → re-plan (needs approval if past architecture) |
+| GET | `/projects/{id}/timeline` | viewer | Audit events for the project, paginated |
+
+### Tasks (mirror of OpenProject)
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/projects/{id}/tasks` | viewer | `?kind=&status=&tree=true` |
+| GET | `/tasks/{id}` | viewer | Includes dependencies, executions, PRs, test runs |
+| PATCH | `/tasks/{id}` | member | Limited fields (priority, status → `blocked`/`cancelled`). Written through to OpenProject |
+
+### Agents and executions
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/agents` | viewer | Registry + live status + circuit breaker state |
+| GET | `/agents/{name}` | viewer | Card, model, recent executions |
+| PATCH | `/agents/{name}` | admin | `enabled`, `default_model` |
+| GET | `/executions` | viewer | `?project_id=&agent=&status=&from=&to=` |
+| GET | `/executions/{id}` | viewer | LLM calls, tool invocations, A2A messages, artifacts |
+| POST | `/executions/{id}/retry` | member | Only for `failed` |
+| POST | `/executions/{id}/cancel` | member | |
+
+### Development workspace
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/projects/{id}/repository` | viewer | Repo, branches |
+| GET | `/projects/{id}/pull-requests` | viewer | With CI status |
+| GET | `/projects/{id}/test-runs` | viewer | |
+| GET | `/artifacts/{id}` | viewer | Metadata + short-lived pre-signed download URL |
+
+### Approvals (human-only decisions)
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/approvals` | viewer | `?status=pending&type=` |
+| GET | `/approvals/{id}` | viewer | Context: artifacts, diffs, PR links, Supervisor assessment |
+| POST | `/approvals/{id}/decision` | **approver, user tokens only** | `{decision: "approve"\|"reject"\|"request_changes", comment}`. 403 for service tokens and for the requester themselves. Resumes the workflow |
+
+### Analytics
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/analytics/overview` | viewer | Project counts, health, approvals pending, blocked tasks |
+| GET | `/analytics/usage` | viewer | Tokens/cost by model/agent/project over time |
+| GET | `/analytics/delivery` | viewer | Task throughput, cycle time, rework rate, defect trend |
+
+### Integrations, webhooks and internal
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| POST | `/webhooks/github` | HMAC | 202 / 200 duplicate / 401 bad signature |
+| POST | `/webhooks/openproject` | HMAC | same |
+| POST | `/internal/a2a/callbacks/{a2a_task_id}` | per-task token | A2A push notifications |
+| GET | `/health/live`, `/health/ready` | none | Readiness checks DB + Redis |
+| GET | `/metrics` | internal network | Prometheus |
+
+### Live updates
+`GET /api/v1/events/stream?project_id=` is **Server-Sent Events**. Each SSE `data:` is an event envelope (§4), filtered by the caller's permissions. `Last-Event-ID` resumes from the Redis Stream position. We pick SSE over WebSockets because traffic is one-way and it works through proxies more easily.
+
+## 3. Core schemas (Pydantic, abbreviated)
+
+```python
+class ProjectCreate(BaseModel):
+    name: constr(min_length=3, max_length=120)
+    requirement_text: constr(min_length=20, max_length=50_000)
+    repo: RepoSpec | None = None
+    budget_usd: condecimal(gt=0) | None = None
+
+class SRS(BaseModel):                       # Supervisor structured output
+    title: str
+    summary: str
+    functional_requirements: list[Requirement]      # id, statement, priority (MoSCoW)
+    non_functional_requirements: list[Requirement]
+    acceptance_criteria: list[AcceptanceCriterion]  # id, given, when, then, req_ids
+    assumptions: list[str]
+    open_questions: list[str]
+
+class WorkPlan(BaseModel):                  # Supervisor structured output
+    epics: list[PlanItem]                   # each: ref, title, description, children[], depends_on[refs], skill, estimate
+    
+class DelegationRequest(BaseModel):         # A2A DataPart payload, per skill
+    project_id: UUID
+    task_ref: UUID | None
+    skill: str
+    inputs: dict
+    constraints: dict                      # e.g. repo, branch_prefix, max_files, budget
+    artifact_refs: list[ArtifactRef]
+
+class ReviewVerdict(BaseModel):
+    verdict: Literal["accept", "revise", "reject"]
+    findings: list[Finding]                # severity, location, description, suggestion
+    criteria_coverage: dict[str, Literal["met", "partial", "unmet"]]
+```
+
+## 4. Internal event envelope
+
+Published to the Redis Stream `events` (and stored in `audit_events`):
+
+```json
+{
+  "event_id": "0190f0d2-…",
+  "event_type": "task.status_changed",
+  "version": 1,
+  "occurred_at": "2026-12-18T10:00:00Z",
+  "actor": {"type": "agent", "id": "claude-engineering-agent"},
+  "project_id": "…",
+  "entity": {"type": "task", "id": "…"},
+  "trace_id": "…",
+  "data": {"from": "in_progress", "to": "in_review", "openproject_id": 1234}
+}
+```
+
+### Event catalogue (v1)
+- `project.created|status_changed|health_changed|completed|cancelled`
+- `requirement.submitted|analysed|approved`
+- `task.created|updated|status_changed|assigned`, `task.rework_created`
+- `workflow.started|node_entered|interrupted|resumed|completed|failed`
+- `agent.execution.queued|started|progress|succeeded|failed|retrying|cancelled`
+- `agent.llm_call.completed` (tokens, cost), `agent.tool.invoked|denied`
+- `a2a.task.submitted|state_changed|artifact_received`
+- `artifact.created`
+- `approval.requested|decided|expired`
+- `github.branch_created|pr_opened|pr_updated|pr_merged|ci_completed`
+- `testrun.started|completed`
+- `openproject.sync_succeeded|sync_failed|drift_detected`
+- `webhook.received|rejected|processed`
+- `budget.threshold_reached|exceeded`
+
+Rules: the `data` schema for each `event_type@version` lives in `backend/app/events/schemas.py`. Consumers ignore unknown types. Breaking changes bump `version`.
+
+## 5. Background job contracts (arq on Redis)
+
+| Job | Args | Idempotency |
+|---|---|---|
+| `run_workflow_step` | `thread_id, resume_payload?` | LangGraph checkpoint + Redis lock per thread |
+| `process_webhook` | `webhook_event_id` | `webhook_events.status` transition |
+| `openproject_sync` | `audit_event_id` | `external_sync_log.idempotency_key` |
+| `relay_outbox` | — (periodic) | `audit_events.published` |
+| `reconcile` | `scope` (a2a\|github\|openproject) (periodic) | read-compare-repair |
+| `workspace_teardown` | `workspace_id` | no-op if already gone |
+
+## 6. A2A surface (per agent)
+- `GET /.well-known/agent-card.json`
+- `POST /a2a` with JSON-RPC methods `message/send`, `message/stream` (SSE), `tasks/get`, `tasks/cancel`, `tasks/pushNotificationConfig/set`, `tasks/resubscribe`
+- Push target: `POST {platform}/api/v1/internal/a2a/callbacks/{a2a_task_id}`
