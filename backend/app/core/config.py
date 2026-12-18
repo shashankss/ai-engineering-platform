@@ -48,6 +48,18 @@ class Settings(BaseSettings):
     bootstrap_admin_email: str | None = None
     bootstrap_admin_password: SecretStr | None = None
 
+    # Single sign-on (OpenID Connect). Enabled when issuer and client id are set; local logins keep working.
+    oidc_issuer: str = ""  # e.g. https://login.microsoftonline.com/<tenant>/v2.0, https://accounts.google.com
+    oidc_client_id: str = ""
+    oidc_client_secret: SecretStr = SecretStr("")
+    oidc_redirect_uri: str = ""  # default: {PUBLIC_BASE_URL}/api/v1/auth/oidc/callback
+    oidc_scopes: str = "openid email profile"
+    oidc_role_claim: str = ""  # e.g. "groups" or "roles"; empty = roles are managed in the platform
+    oidc_role_map: dict[str, str] = Field(default_factory=dict)  # {"aiep-admins": "admin", ...}
+    oidc_default_role: str = "viewer"
+    oidc_auto_provision: bool = True
+    oidc_provider_name: str = "SSO"  # label on the sign-in button
+
     # Service (agent/worker) tokens: comma separated "name:token" pairs.
     service_tokens: SecretStr = SecretStr("")
 
@@ -173,6 +185,14 @@ class Settings(BaseSettings):
         return self._split(self.agent_registry_urls)
 
     @property
+    def oidc_enabled(self) -> bool:
+        return bool(self.oidc_issuer and self.oidc_client_id)
+
+    @property
+    def oidc_redirect(self) -> str:
+        return self.oidc_redirect_uri or self.public_base_url.rstrip("/") + "/api/v1/auth/oidc/callback"
+
+    @property
     def github_enabled(self) -> bool:
         return bool(self.github_token.get_secret_value())
 
@@ -200,6 +220,7 @@ class Settings(BaseSettings):
             self.mcp_token_secret.get_secret_value(),
             self.mcp_admin_token.get_secret_value(),
             self.tool_audit_token.get_secret_value(),
+            self.oidc_client_secret.get_secret_value(),
         ]
         if self.bootstrap_admin_password:
             vals.append(self.bootstrap_admin_password.get_secret_value())

@@ -114,3 +114,8 @@ td .badge + .badge, p > .badge + .badge { margin-left: 4px; }
 p > .badge + .badge { margin-left: 4px; }
 .split-even { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 12px 0; }
 @media (max-width: 720px) { .split-even { grid-template-columns: 1fr; } }
+
+/* Phase 7: SSO button */
+a.button { display: inline-block; text-align: center; text-decoration: none; padding: 8px 14px; border-radius: 6px; }
+a.button.secondary { border: 1px solid var(--border); color: inherit; }
+.login a.sso { margin-top: 8px; }

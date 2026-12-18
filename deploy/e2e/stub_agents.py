@@ -168,7 +168,10 @@ def _module(request: ChatRequest) -> str:
     text = request.messages[1].content if len(request.messages) > 1 else ""
     m = re.search(r"<task>\s*(.+)", text)
     title = (m.group(1) if m else "task").lower()
-    return "aiep_" + (re.sub(r"[^a-z0-9]+", "_", title).strip("_")[:40] or "task")
+    # the project's branch prefix keeps modules of concurrent projects apart (no merge conflicts on main)
+    b = re.search(r"on branch ai/([a-z0-9-]+)/", text)
+    project = re.sub(r"[^a-z0-9]+", "_", b.group(1))[-12:].strip("_") + "_" if b else ""
+    return "aiep_" + project + (re.sub(r"[^a-z0-9]+", "_", title).strip("_")[:30] or "task")
 
 
 def _tool_script(request: ChatRequest) -> list[tuple[str, dict]] | str:
