@@ -7,7 +7,7 @@ Each phase ends with: tests run → results logged in `docs/progress.md` → nex
 - System architecture, integration design, data model (ERD), API and event contracts, AGENTS.md, `.env.example`, draft `deploy/docker-compose.yml`.
 - Exit: approval of this plan by the project owner.
 
-## Phase 1 — Foundation
+## Phase 1 — Foundation 🟡 (code complete; Compose run pending Docker)
 1. Monorepo scaffold: `backend/` (uv, Python 3.12, ruff, mypy --strict, pytest), `frontend/` (Vite React TS, eslint, vitest), `agents/`, `mcp/`, `sandbox/`, `deploy/`. Pre-commit. GitHub Actions CI (lint, type, test).
 2. Backend core: settings (pydantic-settings), structlog with secret redaction, problem+json errors, health endpoints, DB session (async SQLAlchemy + asyncpg), Alembic initial migration for the full ERD.
 3. Auth: local users + JWT, RBAC dependency, seed admin from env. Service tokens for agents.

@@ -1,0 +1,72 @@
+"""Application settings loaded from environment variables (never hardcode secrets)."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_INSECURE_PLACEHOLDERS = {"change-me", "", "changeme"}
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    environment: Literal["development", "test", "staging", "production"] = "development"
+    log_level: str = "INFO"
+    public_base_url: str = "http://localhost"
+
+    database_url: str = "postgresql+asyncpg://platform:platform@localhost:5432/platform"
+    redis_url: str = "redis://localhost:6379/0"
+    events_stream: str = "events"
+    events_stream_maxlen: int = 100_000
+
+    jwt_secret: SecretStr = SecretStr("change-me")
+    jwt_algorithm: str = "HS256"
+    jwt_issuer: str = "aiep"
+    access_token_ttl_minutes: int = 60
+
+    bootstrap_admin_email: str | None = None
+    bootstrap_admin_password: SecretStr | None = None
+
+    # Service (agent/worker) tokens: comma separated "name:token" pairs.
+    service_tokens: SecretStr = SecretStr("")
+
+    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+    default_project_budget_usd: float = 25.0
+
+    @field_validator("log_level")
+    @classmethod
+    def _upper(cls, v: str) -> str:
+        return v.upper()
+
+    def validate_for_runtime(self) -> None:
+        """Refuse to start outside dev/test with placeholder secrets."""
+        secret = self.jwt_secret.get_secret_value()
+        weak = secret in _INSECURE_PLACEHOLDERS or secret.startswith("change-me") or len(secret) < 32
+        if self.environment in ("staging", "production") and weak:
+            raise ValueError("JWT_SECRET must be set to a strong value (>=32 chars) outside development")
+
+    def parsed_service_tokens(self) -> dict[str, str]:
+        """Return {token: service_name}."""
+        out: dict[str, str] = {}
+        raw = self.service_tokens.get_secret_value()
+        for pair in filter(None, (p.strip() for p in raw.split(","))):
+            name, _, token = pair.partition(":")
+            if name and token:
+                out[token] = name
+        return out
+
+    def secret_values(self) -> list[str]:
+        """Concrete secret values to scrub from logs."""
+        vals = [self.jwt_secret.get_secret_value(), *self.parsed_service_tokens().keys()]
+        if self.bootstrap_admin_password:
+            vals.append(self.bootstrap_admin_password.get_secret_value())
+        return [v for v in vals if v and v not in _INSECURE_PLACEHOLDERS and len(v) >= 6]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

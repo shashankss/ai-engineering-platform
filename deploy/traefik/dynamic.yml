@@ -1,0 +1,27 @@
+# File provider: no Docker socket mounted into Traefik.
+http:
+  routers:
+    api:
+      rule: "PathPrefix(`/api`)"
+      service: api
+      entryPoints: [web]
+      middlewares: [secure-headers]
+    ui:
+      rule: "PathPrefix(`/`)"
+      service: ui
+      entryPoints: [web]
+      priority: 1
+  services:
+    api:
+      loadBalancer:
+        servers: [{ url: "http://api:8000" }]
+        healthCheck: { path: /api/v1/health/live, interval: 15s }
+    ui:
+      loadBalancer:
+        servers: [{ url: "http://frontend:8080" }]
+  middlewares:
+    secure-headers:
+      headers:
+        contentTypeNosniff: true
+        frameDeny: true
+        referrerPolicy: strict-origin-when-cross-origin
