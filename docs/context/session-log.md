@@ -151,8 +151,10 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
 - **Blocking:** the token lacks **Contents: write** (push refused, 403) and **Checks: read** (worked around via Actions).
 - The real agent containers are running again (the stubs are stopped).
 
+- 2026-12-19: owner fixed the token; **Phase 6 live check passed on real GitHub** (stages 1–17, rework loop, merges #4/#5 on aiep-sandbox, project completed). PR #3 on aiep-sandbox is left open from a mixed run (blocked task).
+
 ### Where to pick up next
-1. **Owner:** edit the fine-grained token: Contents **read and write**, Checks read. Then retry project `01a28a6a-…` or run `deploy/e2e/phase6_lifecycle.py` with the stub agents (`STUB_BUGGY_FIRST=1`, see `stub_agents.py`).
+1. ~~Owner: token permissions~~ Done (Checks: read optional). Then retry project `01a28a6a-…` or run `deploy/e2e/phase6_lifecycle.py` with the stub agents (`STUB_BUGGY_FIRST=1`, see `stub_agents.py`).
 2. Re-run the agents' live OpenRouter tests (the last run was stopped for low memory).
 3. Open a PR for `phase-6/qa-governance` when the owner asks.
 4. Phase 7: production readiness, including OpenTelemetry tracing.

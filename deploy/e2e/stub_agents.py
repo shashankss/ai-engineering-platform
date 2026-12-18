@@ -17,6 +17,8 @@ needs the tools network to reach the MCP gateway):
       python /srv/stub_agents.py $role
   done
   docker network connect --alias engineering-agent aiep_tools aiep-stub-engineering   # reach the MCP gateway
+  # While the stubs run, restart platform services with --no-deps (`up -d --no-deps api worker`): the worker
+  # depends on the agents, so a plain `up` starts the real agents again and both answer under one alias.
   # afterwards: docker stop aiep-stub-supervisor aiep-stub-engineering; docker compose ... up -d supervisor-agent engineering-agent
 """
 

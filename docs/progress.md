@@ -335,7 +335,7 @@ Install Docker Desktop (WSL2 backend), confirm the open decisions, then start Ph
 
 ## 2026-12-19 — Phase 6: QA, governance, observability
 
-**Branch:** `phase-6/qa-governance`. **Status:** built and unit/integration tested; stages 1–17 run end to end against fakes with human approvals. **Live on real GitHub: blocked at the first push**: the owner's fine-grained token has no **Contents: write** ("Write access to repository not granted", 403). OpenTelemetry tracing moved to Phase 7.
+**Branch:** `phase-6/qa-governance`. **Status:** built and unit/integration tested; stages 1–17 run end to end against fakes with human approvals. **Exit criterion met live on real GitHub (2026-12-19)**: `deploy/e2e/phase6_lifecycle.py` passed after the owner gave the token Contents: write. OpenTelemetry tracing moved to Phase 7.
 
 ### Delivered
 - **Stages 12–14 (QA, rework):**
@@ -371,6 +371,9 @@ Install Docker Desktop (WSL2 backend), confirm the open decisions, then start Ph
 | Live: `tests/integration/test_github_live.py` with the owner's PAT | found the token lacked repository access (fixed by the owner except **Checks: read**); linking now probes real token access; CI falls back to the Actions API |
 | Live: `deploy/e2e/phase6_lifecycle.py` (scripted agents, real GitHub, deliberate bug) | SRS → architecture → workspace → implement → tests ✅, **failed at the push: token lacks Contents: write**. The failure showed as "ExceptionGroup: agent error"; fixed so the real cause is reported |
 
+| Live: **`deploy/e2e/phase6_lifecycle.py` on real GitHub** (scripted agents, deliberate bug on each task's first commit), project `01a28ab6-cf20-7a5e-9b53-5c4f1b11dee2` | ✅ **PHASE 6 LIFECYCLE OK**: stages 1–17 with 6 human approvals (srs, architecture, 2 code reviews, release, deployment). Both tasks: CI failed on the buggy commit → rework bug → code.fix → CI passed → Supervisor review → human approval → platform merged [aiep-sandbox#4](https://github.com/shashankss/aiep-sandbox/pull/4) and [#5](https://github.com/shashankss/aiep-sandbox/pull/5); both bugs closed; deployment document produced; project `completed`. CI read through the Actions fallback (token has no Checks: read) |
+| Earlier live attempts | push refused while the token was read-only; one run stopped after one task (`DEV_MAX_TASKS_PER_RUN=1` left in the local `.env`); one run mixed real and scripted agents (Compose restarted the real agents as worker dependencies). In it the real Engineering Agent on a free model wrote a FastAPI version that CI could not install, and the platform correctly escalated after 3 fix rounds. Stub instructions now say to use `--no-deps` |
+
 ### Next
-1. Owner: give the token **Contents: read and write** (and Checks: read). Then retry project `01a28a6a-ac49-726a-8a9f-d7632f3dccf8` ("Retry from last step"), or start the stub agents with `STUB_BUGGY_FIRST=1` and run `python deploy/e2e/phase6_lifecycle.py .env`.
+1. ~~Owner: give the token Contents: read and write~~ Done. Checks: read is still optional (Actions fallback). Then retry project `01a28a6a-ac49-726a-8a9f-d7632f3dccf8` ("Retry from last step"), or start the stub agents with `STUB_BUGGY_FIRST=1` and run `python deploy/e2e/phase6_lifecycle.py .env`.
 2. Re-run the live agent tests (`pytest -m integration` in `agents/` with `OPENROUTER_TEST_API_KEY`).
