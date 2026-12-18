@@ -156,5 +156,5 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
 ### Where to pick up next
 1. ~~Owner: token permissions~~ Done (Checks: read optional). Then retry project `01a28a6a-…` or run `deploy/e2e/phase6_lifecycle.py` with the stub agents (`STUB_BUGGY_FIRST=1`, see `stub_agents.py`).
 2. Re-run the agents' live OpenRouter tests (the last run was stopped for low memory).
-3. Open a PR for `phase-6/qa-governance` when the owner asks.
+3. ~~Open a PR for `phase-6/qa-governance`~~ Done: PR #6 merged into `main` (CI green on all six jobs); branch deleted.
 4. Phase 7: production readiness, including OpenTelemetry tracing.

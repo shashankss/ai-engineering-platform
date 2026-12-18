@@ -377,3 +377,4 @@ Install Docker Desktop (WSL2 backend), confirm the open decisions, then start Ph
 ### Next
 1. ~~Owner: give the token Contents: read and write~~ Done. Checks: read is still optional (Actions fallback). Then retry project `01a28a6a-ac49-726a-8a9f-d7632f3dccf8` ("Retry from last step"), or start the stub agents with `STUB_BUGGY_FIRST=1` and run `python deploy/e2e/phase6_lifecycle.py .env`.
 2. Re-run the live agent tests (`pytest -m integration` in `agents/` with `OPENROUTER_TEST_API_KEY`).
+3. ~~Merge~~: PR #6 merged 2026-12-19, CI green (backend, agents, mcp, sandbox, frontend, compose).
