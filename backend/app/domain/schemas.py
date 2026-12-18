@@ -7,9 +7,18 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, PlainSerializer, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, StringConstraints
 
-from app.domain.enums import ProjectHealth, ProjectStatus, RequirementStatus, UserRole
+from app.domain.enums import (
+    DependencyRelation,
+    Priority,
+    ProjectHealth,
+    ProjectStatus,
+    RequirementStatus,
+    TaskKind,
+    TaskStatus,
+    UserRole,
+)
 
 # Money is always serialised as a 2-dp string (no float rounding, stable across DB/in-memory values).
 Money = Annotated[Decimal, PlainSerializer(lambda v: f"{v:.2f}", return_type=str, when_used="json")]
@@ -23,7 +32,9 @@ class ORM(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    email: EmailStr
+    # Not EmailStr: login only needs to match a stored account, and strict validation rejects internal
+    # domains (e.g. admin@corp.local) that self-hosted installs commonly use.
+    email: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=320)]
     password: Annotated[str, StringConstraints(min_length=1, max_length=256)]
 
 
@@ -84,6 +95,15 @@ class ProjectOut(ORM):
     updated_at: datetime
 
 
+class OpenProjectLink(BaseModel):
+    enabled: bool
+    project_id: int | None
+    url: str | None
+    synced_at: datetime | None
+    sync_pending: bool
+    error: str | None
+
+
 class ProjectSummary(BaseModel):
     tasks_by_status: dict[str, int]
     pending_approvals: int
@@ -92,6 +112,7 @@ class ProjectSummary(BaseModel):
 
 class ProjectDetail(ProjectOut):
     summary: ProjectSummary
+    openproject: OpenProjectLink
     latest_requirement: RequirementOut | None
 
 
@@ -117,3 +138,62 @@ class PortfolioOverview(BaseModel):
     pending_approvals: int
     blocked_tasks: int
     active_executions: int
+
+
+# ---------------------------------------------------------------- tasks
+
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+LongText = Annotated[str, StringConstraints(max_length=20_000)]
+
+
+class TaskCreate(BaseModel):
+    kind: TaskKind
+    title: Title
+    description: LongText | None = None
+    priority: Priority = Priority.NORMAL
+    parent_id: uuid.UUID | None = None
+
+
+class TaskUpdate(BaseModel):
+    title: Title | None = None
+    description: LongText | None = None
+    status: TaskStatus | None = None
+    priority: Priority | None = None
+
+
+class DependencyCreate(BaseModel):
+    depends_on_task_id: uuid.UUID
+    relation: DependencyRelation = DependencyRelation.BLOCKS
+
+
+class DependencyOut(ORM):
+    task_id: uuid.UUID
+    depends_on_task_id: uuid.UUID
+    relation: DependencyRelation
+    openproject_relation_id: int | None
+    openproject_sync_error: str | None
+
+
+class TaskOut(ORM):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    parent_id: uuid.UUID | None
+    kind: TaskKind
+    title: str
+    description: str | None
+    status: TaskStatus
+    priority: Priority
+    assigned_agent: str | None
+    openproject_id: int | None
+    openproject_sync_dirty: bool
+    openproject_sync_error: str | None
+    synced_at: datetime | None
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class TaskBoard(BaseModel):
+    tasks: list[TaskOut]
+    dependencies: list[DependencyOut]
+    openproject_url: str | None

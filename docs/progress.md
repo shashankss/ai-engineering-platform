@@ -80,3 +80,81 @@ Install Docker Desktop (WSL2 backend), confirm the open decisions, then start Ph
 1. Install Docker Desktop (WSL2) **or** provide a PostgreSQL + Redis instance, then run `make up && make smoke` and the integration tests (`TEST_POSTGRES_URL=... pytest -m integration`).
 2. Push `phase-1/foundation` and open a PR so CI runs the PostgreSQL tests.
 3. Start Phase 2 (OpenProject integration). This needs the OpenProject decision (bundled container vs existing instance).
+
+---
+
+## 2026-12-18 — Phase 2: OpenProject integration
+
+**Status:** ✅ **Verified live** on branch `phase-2/openproject` (based on `phase-1/foundation`), against the bundled OpenProject 15.5.1 in our Compose stack (Docker Desktop, office machine). Its exit criterion is met: see "Live verification" below.
+
+### Delivered
+- `ProjectTracker` port + `OpenProjectClient` adapter (API v3 HAL+JSON, apikey basic auth, retries with backoff and `Retry-After`, typed errors, cached status/priority/type lookups, a closed-inclusive status filter, pagination).
+- Configurable vocabulary mapping (status/type/priority) with stock-OpenProject defaults and JSON overrides in env.
+- Two-way sync engine (`app/services/openproject_sync.py`): row-level outbox push, duplicate-safe creates, lockVersion conflict retry, dependency → relation sync, inbound apply with echo suppression, import of work packages created in OpenProject, a periodic reconciler.
+- Webhook intake `POST /api/v1/webhooks/openproject`: HMAC verification (`X-OP-Signature`), deduplication, persist-then-ack, rejected calls audited. The worker processes the webhooks.
+- Task APIs: create (hierarchy rules epic → story → task/bug), list as a board, get, PATCH with `If-Match`, dependencies with cycle detection, "sync now".
+- Project health rules (green/amber/red from blocked ratio and sync errors) with `project.health_changed` events.
+- Worker cron jobs: push every 5 s, webhooks every 2 s, reconcile every 5 min.
+- Migration `0002` (sync-state columns plus a partial index on dirty tasks).
+- UI: the Project Workspace task tree (kinds, status select, dependency hints, per-task sync chip with links to OpenProject, add-task form with parent/kind rules and a "blocked by" option), OpenProject link/sync status and a "Sync now" button.
+- Compose: `openproject` (15, all-in-one) is now a default service on :8081 with a healthcheck. `deploy/openproject/README.md` covers bot user, least-privilege role, API token and webhook setup.
+
+### Test results (this host)
+| Check | Result |
+|---|---|
+| `pytest` backend | **87 passed, 3 skipped** (2 PostgreSQL + 1 live OpenProject) |
+| New coverage | client against HAL fixtures (14), sync engine against the in-memory tracker (14: hierarchy, adoption, echo no-op, lost-create dedupe, conflict retry, permanent vs retryable errors, relations, inbound apply, local-wins, import, reconcile idempotency), task API + webhooks (13) |
+| ruff, ruff format, mypy --strict | pass |
+| `alembic upgrade` / `check` / `downgrade` (SQLite) | pass |
+| Frontend vitest | 3 passed. eslint, tsc, build pass |
+| **Live OpenProject round trip** (`tests/integration/test_openproject_live.py`) | **NOT RUN**: needs Docker + bundled OpenProject + API key |
+| Phase 2 exit criterion ("a manual plan syncs both ways without duplicates after a forced retry") | verified against the in-memory tracker only. **Must be confirmed live** |
+
+### Assumptions to verify on a live instance
+- The webhook signature header is `X-OP-Signature: sha1=<hex>` (sha256 also accepted).
+- The `search` filter with operator `**` finds the `aiep-ref:` marker in descriptions.
+- `OPENPROJECT_ADDITIONAL__HOST__NAMES` lets the worker call `http://openproject` from inside the network.
+- OpenProject allows webhooks to the internal `http://api:8000` address.
+- The default status names (`Scheduled`, `In testing`, `On hold`, `Rejected`) exist and the bot's role may perform those transitions.
+
+### Live verification (2026-12-18, Docker Desktop, full stack)
+| Check | Result |
+|---|---|
+| Stack up (`docker compose up -d`): migrate exits 0 (0001→0002), api healthy, worker, traefik, frontend, openproject healthy | ✅ |
+| `deploy/smoke.sh` (`BASE_URL=http://localhost:8080`): login → SSE → create project → `project.created` over SSE | ✅ |
+| Frontend through Traefik on :8080 | ✅ 200 |
+| PostgreSQL integration tests (`tests/integration/test_postgres.py`, throwaway postgres:16) | ✅ 2 passed |
+| `alembic upgrade head` / `check` / `downgrade base` on real PostgreSQL 16 | ✅ no drift |
+| OpenProject setup automated: `bash deploy/openproject/bootstrap.sh` (bot user, global role, API token → `.env`, signed webhook) | ✅ |
+| `tests/integration/test_openproject_live.py` | ✅ 1 passed |
+| `deploy/e2e/openproject_two_way.py`: platform → OP (project, 4 WPs with correct types/parent, relation, status change) and OP → platform via signed webhook (edit title + status, import a WP created in OP), no echo loops or duplicates | ✅ |
+| `deploy/e2e/openproject_outage.py` (**forced retry**): OpenProject stopped, 3 tasks created, OP restarted → each created exactly once | ✅ (after the fixes below) |
+| Backend unit suite after fixes | **95 passed, 3 skipped**. ruff, format, mypy clean |
+
+### Bugs found by the live run (all fixed, each with a regression test)
+1. **Login rejected `.local` emails** (`EmailStr` refuses special-use domains): the bootstrap admin `admin@example.local` couldn't log in. Login now takes a plain string.
+2. **Parent↔child dependencies**: OpenProject rejects them as circular (422). The platform now rejects them as well (400).
+3. **Types missing in new projects**: OpenProject fell back to "Task" for Epic and User story. The bootstrap now enables the platform's types by default.
+4. **Webhooks delayed ~5 min**: OpenProject's journal aggregation holds work-package webhooks. The bootstrap sets `journal_aggregation_time_minutes=0` (override with `OPENPROJECT_JOURNAL_AGGREGATION_MINUTES`).
+5. **Spurious 412s**: sync bookkeeping bumped the user-facing `version`. Task and project versions are now bumped explicitly on content changes only, and PATCH locks the row.
+6. **Duplicates after an outage** (the exit criterion failed at first). Three causes:
+   - The link was committed together with later steps, so a later failure (StaleDataError from concurrent project version bumps) rolled it back.
+   - The marker search can lag after an OpenProject restart.
+   - Push runs overlapped, because arq's `unique` only dedupes one tick.
+
+   Fixes:
+   - The link is committed right after the create.
+   - The marker lookup falls back to a full project scan.
+   - A Redis lock (`lock:openproject_sync`) makes push and reconcile mutually exclusive.
+   - An in-flight grace (2 min) applies to creates whose outcome is unknown.
+   - An own work package whose webhook arrives before its link is committed is never imported.
+
+### Assumptions: results
+- Signature header `X-OP-Signature: sha1=…`: ✅ (webhooks were accepted with 202, signature valid).
+- `**` search filter for the marker: ✅ works, but can lag after a restart, so it falls back to a scan.
+- `ADDITIONAL__HOST__NAMES` for `http://openproject`: ✅. Webhook to internal `http://api:8000`: ✅.
+- Default status names exist: ✅ (`New … On hold, Rejected`; the admin-run bot could perform the transitions used).
+
+### Next recommended action
+1. Open PRs (`phase-1/foundation → main`, then `phase-2/openproject`) so CI runs. Merge.
+2. Phase 3 (OpenRouter + Supervisor) needs the **model slugs and budget** decision.

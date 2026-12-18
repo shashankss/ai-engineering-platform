@@ -63,6 +63,13 @@ class TestAuth:
         assert r.json()["detail"] == "Invalid email or password"
         assert "user.login_failed" in await events(db)
 
+    async def test_internal_domain_email_can_log_in(self, client: AsyncClient, db: Database) -> None:
+        from app.domain.enums import UserRole
+        from tests.conftest import login, make_user
+
+        await make_user(db, "ops@corp.local", UserRole.MEMBER)
+        assert (await login(client, "OPS@corp.local"))["Authorization"].startswith("Bearer ")
+
     async def test_garbage_token_rejected(self, client: AsyncClient) -> None:
         r = await client.get("/api/v1/auth/me", headers={"Authorization": "Bearer nope"})
         assert r.status_code == 401

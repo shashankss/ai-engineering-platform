@@ -106,6 +106,13 @@ The Engineering Agent is an **MCP client**. Tool servers run in `mcp-gateway`.
 - **Writes:** only via the `openproject.sync` outbox consumer. Each write carries an idempotency key stored in `external_sync_log`, so a retry doesn't create duplicates. Creates are pre-checked by searching for a custom field `platform_ref` that holds the platform UUID.
 - **Reads/sync:** OpenProject webhooks (`work_package:created/updated`) go to `/api/v1/webhooks/openproject`, with HMAC verification. There is also a reconciler every 5 min that uses `filters=[{"updatedAt":{"operator":">t-","values":[...]}}]`. Human edits in OpenProject (e.g. a status change to "On hold") flow back and can pause the workflow.
 
+### As implemented (Phase 2)
+- **Outbound:** row-level outbox. Local changes set `openproject_sync_dirty` in the same transaction, and the worker pushes every 5 s (`openproject_push_job`). Creates write an `external_sync_log` intent row *before* the remote call and embed `aiep-ref:<task uuid>` in the description. A retry searches for the marker first, so a lost create response can't produce a duplicate. Status is set with a PATCH after create, because OpenProject applies its workflow on transitions. A 409 is retried with a fresh `lockVersion`.
+- **Errors:** retryable errors (5xx/429/network) keep the item dirty. Permanent errors (e.g. 422 workflow refusal) are stored on the row, shown in the UI and lower project health. "Sync now" clears them.
+- **Inbound:** a webhook is verified, stored deduplicated by body hash (OpenProject sends no delivery id), and applied by `openproject_webhooks_job` every 2 s. The reconciler runs every 5 min with a 2-minute overlap. OpenProject wins unless the task has an unpushed local change. Applying an identical state is a no-op, so our own pushes echoing back don't loop. Unknown work packages in linked projects are imported.
+- **Identifiers:** OpenProject project identifier = `aiep-<slug>`. An existing project with that identifier is adopted.
+- **Dependencies:** `B blocks A` is created from B with type `blocks`. `A follows B` is created from A with type `follows`.
+
 ## 5. GitHub
 
 - **Auth:** **GitHub App** recommended. It gives fine-grained per-repo permissions and short-lived installation tokens: `contents:write`, `pull_requests:write`, `checks:read`, `statuses:read`, `metadata:read`, `administration:write` only if repo creation is enabled. A fine-grained PAT fallback is supported for local dev.

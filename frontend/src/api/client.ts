@@ -1,4 +1,7 @@
-import type { Page, PortfolioOverview, Problem, Project, ProjectDetail, TimelineEvent, User } from "./types";
+import type {
+  Dependency, Page, PortfolioOverview, Priority, Problem, Project, ProjectDetail, Task, TaskBoard, TaskKind, TaskStatus,
+  TimelineEvent, User,
+} from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, public problem: Problem | null) {
@@ -49,4 +52,12 @@ export const api = {
       method: "POST", body: JSON.stringify(body), headers: { "Idempotency-Key": idempotencyKey },
     }),
   overview: () => request<PortfolioOverview>("/analytics/overview"),
+  tasks: (projectId: string) => request<TaskBoard>(`/projects/${projectId}/tasks`),
+  createTask: (projectId: string, body: { kind: TaskKind; title: string; parent_id?: string | null; priority?: Priority }) =>
+    request<Task>(`/projects/${projectId}/tasks`, { method: "POST", body: JSON.stringify(body) }),
+  updateTask: (task: Pick<Task, "id" | "version">, body: { status?: TaskStatus; priority?: Priority; title?: string }) =>
+    request<Task>(`/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify(body), headers: { "If-Match": String(task.version) } }),
+  addDependency: (taskId: string, dependsOn: string, relation: "blocks" | "follows" = "blocks") =>
+    request<Dependency>(`/tasks/${taskId}/dependencies`, { method: "POST", body: JSON.stringify({ depends_on_task_id: dependsOn, relation }) }),
+  syncNow: (projectId: string) => request<{ status: string }>(`/projects/${projectId}/openproject/sync`, { method: "POST" }),
 };

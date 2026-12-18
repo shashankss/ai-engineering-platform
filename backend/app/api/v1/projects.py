@@ -11,6 +11,7 @@ from app.api.deps import MemberDep, SessionDep, SettingsDep, ViewerDep
 from app.core.errors import Conflict
 from app.domain.enums import ProjectHealth, ProjectStatus
 from app.domain.schemas import (
+    OpenProjectLink,
     Page,
     PortfolioOverview,
     ProjectCreate,
@@ -84,13 +85,28 @@ async def list_projects(
 
 
 @router.get("/projects/{project_id}", response_model=ProjectDetail)
-async def get_project(project_id: uuid.UUID, _: ViewerDep, session: SessionDep) -> ProjectDetail:
+async def get_project(
+    project_id: uuid.UUID, _: ViewerDep, session: SessionDep, settings: SettingsDep
+) -> ProjectDetail:
     project = await svc.get_project(session, project_id)
     summary = await svc.project_summary(session, project_id)
     req = await svc.latest_requirement(session, project_id)
+    op_url = (
+        f"{settings.openproject_public_url.rstrip('/')}/projects/{project.openproject_id}"
+        if settings.openproject_public_url and project.openproject_id
+        else None
+    )
     return ProjectDetail(
         **ProjectOut.model_validate(project).model_dump(),
         summary=summary,
+        openproject=OpenProjectLink(
+            enabled=settings.openproject_enabled,
+            project_id=project.openproject_id,
+            url=op_url,
+            synced_at=project.openproject_synced_at,
+            sync_pending=project.openproject_sync_dirty,
+            error=project.openproject_sync_error,
+        ),
         latest_requirement=RequirementOut.model_validate(req) if req else None,
     )
 

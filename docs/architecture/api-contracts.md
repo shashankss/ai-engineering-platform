@@ -2,6 +2,8 @@
 
 Status: **Partially implemented (Phase 1)**: health, auth, projects (create/list/get/timeline), analytics overview and the SSE stream. The live OpenAPI spec is served at `/api/v1/openapi.json`.
 
+Phase 2 additions: `GET/POST /projects/{id}/tasks` (the GET returns `{tasks, dependencies, openproject_url}`), `GET/PATCH /tasks/{id}` (`If-Match: <version>` → 412), `POST /tasks/{id}/dependencies` (400 on cycles, 409 on duplicates), `POST /projects/{id}/openproject/sync` (re-marks items for push and clears permanent errors), `POST /webhooks/openproject` (`X-OP-Signature` HMAC → 401, duplicate body → 200, otherwise 202). `GET /projects/{id}` now includes `openproject: {enabled, project_id, url, synced_at, sync_pending, error}`.
+
 Phase 1 notes:
 - `POST /auth/login` returns `{access_token, token_type, expires_in}`, and `GET /auth/me` returns the current user.
 - Money fields (`budget_usd`, `spent_usd`) are serialised as 2-decimal strings.

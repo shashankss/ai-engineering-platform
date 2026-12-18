@@ -12,8 +12,29 @@ export interface Project {
   budget_usd: string | null; spent_usd: string; version: number; created_at: string; updated_at: string;
 }
 
+export type TaskKind = "epic" | "story" | "task" | "bug" | "rework";
+export type TaskStatus = "new" | "ready" | "in_progress" | "in_review" | "blocked" | "done" | "cancelled";
+export type Priority = "low" | "normal" | "high" | "critical";
+export const TASK_STATUSES: TaskStatus[] = ["new", "ready", "in_progress", "in_review", "blocked", "done", "cancelled"];
+export const PRIORITIES: Priority[] = ["low", "normal", "high", "critical"];
+
+export interface Task {
+  id: string; project_id: string; parent_id: string | null; kind: TaskKind; title: string;
+  description: string | null; status: TaskStatus; priority: Priority; assigned_agent: string | null;
+  openproject_id: number | null; openproject_sync_dirty: boolean; openproject_sync_error: string | null;
+  synced_at: string | null; version: number; created_at: string; updated_at: string;
+}
+
+export interface Dependency {
+  task_id: string; depends_on_task_id: string; relation: "blocks" | "follows";
+  openproject_relation_id: number | null; openproject_sync_error: string | null;
+}
+
+export interface TaskBoard { tasks: Task[]; dependencies: Dependency[]; openproject_url: string | null }
+
 export interface ProjectDetail extends Project {
   summary: { tasks_by_status: Record<string, number>; pending_approvals: number; active_executions: number };
+  openproject: { enabled: boolean; project_id: number | null; url: string | null; synced_at: string | null; sync_pending: boolean; error: string | null };
   latest_requirement: { id: string; revision: number; raw_text: string; status: string; created_at: string } | null;
 }
 
