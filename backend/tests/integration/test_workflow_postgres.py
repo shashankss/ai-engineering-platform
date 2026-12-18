@@ -57,7 +57,12 @@ async def dispatch(db: Database, runner: WorkflowRunner) -> list[str]:
 
 async def test_interrupted_run_survives_worker_restart(migrated: str) -> None:
     db = Database(migrated)
-    settings = Settings(environment="test", database_url=migrated, _env_file=None)  # type: ignore[call-arg]
+    settings = Settings(
+        environment="test",
+        database_url=migrated,
+        development_stage_enabled=False,
+        _env_file=None,  # type: ignore[call-arg]
+    )
     settings.jwt_secret = SecretStr("x" * 40)
     settings.arch_approval_required = False  # this test covers the SRS gate; stages 5-7 run straight through
     agents = FakeAgentClient()

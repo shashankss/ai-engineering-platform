@@ -107,7 +107,7 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
 - Live-verified with scripted-LLM agents, including a **worker restart while the Engineering Agent was working**. Details: progress.md → Phase 4.
 - Not done: no PRs were opened (not requested). Both branches are pushed: `phase-3/supervisor` → `phase-4/engineering` (stacked).
 
-### Where to pick up next
+### (Superseded by the Phase 5 entry below) Where to pick up next
 1. **Owner**: put the free OpenRouter key in `.env` (`OPENROUTER_API_KEY`), enable free endpoints at openrouter.ai/settings/privacy, then `docker compose -f deploy/docker-compose.yml --env-file .env up -d supervisor-agent engineering-agent` and run:
    - `cd agents && OPENROUTER_TEST_API_KEY=<key> .venv/Scripts/python -m pytest -m integration -s`
    - `python deploy/e2e/phase3_lifecycle.py .env` and `python deploy/e2e/phase4_architecture.py .env` (real agents; free models can take minutes per call).
@@ -119,3 +119,25 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
 - The first CI run failed `backend` lint on both PRs: ruff PT018 in `test_workflow_postgres.py` (Phase 3), and E501 in `test_a2a_storage_registry.py` (Phase 4). The E501 was a real miss on Phase 4. My earlier "lint clean" for Phase 4 was wrong.
 - Fixed with `5b2878b` and `ae784c1`. CI was then all green, including the backend PostgreSQL integration tests. PR #4 was retargeted to `main` after #3 merged.
 - `main` is now `daae854`. Start Phase 5 from `main` on `phase-5/<name>` once the GitHub decision is made.
+
+### 4. Owner: branches deleted; "use a fine-grained PAT on my account for Phase 5"; "go"
+- Deleted `phase-3/supervisor` and `phase-4/engineering` (fully merged). Recorded the GitHub decision. Created the private test repo **`shashankss/aiep-sandbox`** (README + pytest CI, green) with the owner's gh login.
+- Built Phase 5 on `phase-5/github`:
+  - `sandbox/`: runner + egress proxy;
+  - `mcp/`: MCP gateway, policy gate, fail-closed audit, git with a separate git dir;
+  - agent skills `code.implement`, `tests.write`, `pr.submit` over MCP;
+  - platform: GitHub adapter, webhooks, CI poller, tool audit API, workflow stages 8–11;
+  - Development UI; CI jobs.
+- Generated new local secrets in `.env` (never printed): `MCP_TOKEN_SECRET`, `MCP_ADMIN_TOKEN`, `SANDBOX_RUNNER_TOKEN`, `TOOL_AUDIT_TOKEN`, plus `GITHUB_DEFAULT_REPO=shashankss/aiep-sandbox`. **`GITHUB_TOKEN` is empty** (owner creates the PAT).
+- Live-verified: sandbox escape checks (18/18), MCP tool chain with audit in PostgreSQL, the Engineering Agent's real MCP client over A2A. A real bug was found and fixed by the live run (audit URL trailing slash → 307 → every call refused, i.e. fail-closed worked). Results: progress.md → Phase 5.
+
+### Where to pick up next
+1. **Owner — GitHub PAT**: github.com → Settings → Developer settings → Fine-grained tokens. Owner `shashankss`, only `aiep-sandbox`.
+   - Permissions: Contents, Pull requests, Commit statuses, Webhooks: read/write; Actions, Checks, Metadata: read.
+   - Put it in `.env` as `GITHUB_TOKEN=…` (never in chat or commits), then `docker compose -f deploy/docker-compose.yml --env-file .env up -d api worker mcp-gateway`.
+   - Start the stub agents (`deploy/e2e/stub_agents.py` docstring; the engineering stub also joins `aiep_tools`) and run `python deploy/e2e/phase5_development.py .env`. This is the Phase 5 exit criterion: a real PR with passing CI.
+   - Also run `GITHUB_TEST_REPO=shashankss/aiep-sandbox pytest -m integration tests/integration/test_github_live.py` in `backend/`.
+2. **Owner — OpenRouter key** for the real free-model runs (Phases 3–5); commands in the Phase 3/4 notes above.
+3. Open a PR for `phase-5/github` when the owner asks (not opened yet).
+4. Phase 6 (QA, governance, observability): rework loop on CI failure (tasks are left `blocked` today), Supervisor `code.review`, remaining approval types, OpenTelemetry/Prometheus.
+5. New machine: also create venvs for `mcp/` and `sandbox/` (`py -m venv .venv` + `pip install -e ../contracts -e ".[dev]"`; sandbox needs no contracts).

@@ -93,6 +93,13 @@ The Engineering Agent is an **MCP client**. Tool servers run in `mcp-gateway`.
 - **Transport:** streamable HTTP between agent and gateway, authenticated with a per-execution token minted by the worker and bound to one workspace.
 - **Workspace lifecycle:** the worker creates the workspace (clones the repo into a volume, starts a sandbox container) → the agent works → it is torn down after the PR or a TTL (default 2 h). Volumes are not shared across projects.
 
+### As implemented (Phase 5)
+- **Services:** `mcp-gateway` (`mcp/`, MCP SDK 2.3, streamable HTTP at `/mcp`, admin API `/admin/workspaces`), `sandbox-runner` (`sandbox/`, Docker Engine API, the only holder of the Docker socket) and `egress-proxy` (CONNECT allow-list). The gateway exposes one flat tool set (`fs`, `terminal`, `git`, `github` are audit categories): `read_file`, `write_file`, `delete_file`, `list_dir`, `search`, `run_command`, `git_status`, `git_diff`, `git_commit`, `push`, `open_pull_request`, `get_checks`. No `apply_patch` (full-file writes) and no merge tool.
+- **Token:** HMAC-signed claims (`contracts/aiep_contracts/tooltoken.py`) minted by the worker for each agent execution (workspace, repo, branch, branch prefix, base branch, execution id, expiry). Not stored anywhere.
+- **Workspace:** the worker calls `POST /admin/workspaces` (idempotent) with a key derived from project + task. The gateway clones into `/workspaces/<key>` with the git dir in `/gitdirs/<key>` (never visible to the sandbox), checks out `ai/<project slug>/<task>` from the base (or continues the already-pushed branch), then the runner starts the container, which mounts only that sub-path. The worker deletes the workspace after CI; the runner's reaper removes containers older than 2 h.
+- **Policy:** code defaults + env (see `mcp/aiep_mcp/policy.py`, `config.py`); not a YAML file.
+- **Audit:** `POST /api/v1/internal/tool-invocations` before each call (decision + reason), `PATCH …/{id}` after (exit code, duration, content-free summary). Fail closed. Contents are stored as size + hash. Command output is returned to the agent, not stored as an artifact (the summary keeps sizes and exit codes).
+
 ## 4. OpenProject
 
 - **API:** OpenProject API v3 (HAL+JSON), base `${OPENPROJECT_URL}/api/v3`. Auth: API key via basic auth (`apikey:<token>`) for a dedicated **bot user** with a custom role that can only manage the projects it creates.
@@ -124,6 +131,12 @@ The Engineering Agent is an **MCP client**. Tool servers run in `mcp-gateway`.
   3. Enqueue `process_webhook(event_id)` → 202. Processing is idempotent and keyed on entity + action + head SHA.
   - Events: `push`, `pull_request`, `pull_request_review`, `check_suite`, `check_run`, `workflow_run`, `installation`.
 - **CI results:** `check_suite.completed` / `workflow_run.completed` on a tracked PR head SHA → create a `test_runs` row → resume the waiting workflow node. JUnit artifacts are fetched when available.
+
+### As implemented (Phase 5)
+- **Auth:** fine-grained **PAT** on the owner's account, scoped to the test repo `shashankss/aiep-sandbox` (owner decision). The `SourceControl` port keeps a GitHub App adapter possible later. The platform uses the token read-only (repo, PRs, check runs, statuses); the MCP gateway uses it to push and open PRs. Agents never get it.
+- **Writes:** commits are made with git in the gateway and pushed over HTTPS (token passed through git's environment config). PRs are opened idempotently (an open PR for the branch is reused). Branch protection on the private test repo is not available on the free plan, so the gateway's policy enforces "never push to protected branches".
+- **Webhooks:** `push`, `pull_request`, `check_suite`, `check_run`, `workflow_run`, `status`. CI is re-evaluated through the API for the head SHA (all check runs + statuses), not taken from one payload. A **poller** checks open PRs with pending CI every `CI_POLL_SECONDS` and gives up after `CI_TIMEOUT_MINUTES` (neutral). Both paths apply CI once per head SHA and resume the waiting workflow run.
+- **Repos:** a repository may be linked to several projects; branches are separated by `ai/<project slug>/`.
 
 ## 6. Artifact storage
 

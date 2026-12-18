@@ -20,6 +20,14 @@ from aiep_contracts.a2a import (
     TaskStatus,
     TextPart,
 )
+from aiep_contracts.development import (
+    SKILL_IMPLEMENT,
+    SKILL_PR,
+    SKILL_TESTS,
+    CommandEvidence,
+    DevOutput,
+    PrOutput,
+)
 from aiep_contracts.engineering import (
     SKILL_API,
     SKILL_ARCH_VALIDATE,
@@ -168,6 +176,32 @@ def review(verdict: str = "accept") -> ArchitectureReview:
     )
 
 
+def implemented(summary: str = "Added the task model in app/models.py.") -> DevOutput:
+    return DevOutput(
+        summary=summary,
+        files_changed=["app/models.py"],
+        commands=[
+            CommandEvidence(command=["python", "-m", "pytest", "-q"], exit_code=0, output_tail="2 passed")
+        ],
+        tests_passed=True,
+        steps=5,
+    )
+
+
+def pr_output(request: SkillRequest, number: int = 1, sha: str = "a" * 40) -> PrOutput:
+    tools = request.inputs["tools"]
+    return PrOutput(
+        number=number,
+        url=f"https://github.com/{tools['repo']}/pull/{number}",
+        head_sha=sha,
+        branch=tools["branch"],
+        base_branch=tools["base_branch"],
+        commit_sha=sha,
+        files_changed=["app/models.py", "tests/test_models.py"],
+        created=True,
+    )
+
+
 Handler = Callable[[SkillRequest], dict[str, Any]]
 
 
@@ -189,7 +223,10 @@ def engineering_card(url: str = ENGINEERING_URL) -> AgentCard:
         description="Fake Engineering",
         url=url + "/a2a",
         version="0.1.0",
-        skills=[AgentSkill(id=s, name=s) for s in (SKILL_ARCHITECTURE, SKILL_SCHEMA, SKILL_API)],
+        skills=[
+            AgentSkill(id=s, name=s)
+            for s in (SKILL_ARCHITECTURE, SKILL_SCHEMA, SKILL_API, SKILL_IMPLEMENT, SKILL_TESTS, SKILL_PR)
+        ],
     )
 
 
@@ -214,6 +251,11 @@ class FakeAgentClient:
             SKILL_SCHEMA: lambda r: schema_design().model_dump(mode="json"),
             SKILL_API: lambda r: api_design().model_dump(mode="json"),
             SKILL_ARCH_VALIDATE: lambda r: review().model_dump(mode="json"),
+            SKILL_IMPLEMENT: lambda r: implemented().model_dump(mode="json"),
+            SKILL_TESTS: lambda r: implemented("Added tests/test_models.py (2 tests).").model_dump(
+                mode="json"
+            ),
+            SKILL_PR: lambda r: pr_output(r).model_dump(mode="json"),
         }
         self.requests: list[SkillRequest] = []
         self.sent_to: list[str] = []

@@ -126,6 +126,11 @@ class ArtifactKind(StrEnum):
     DEPLOY_DOC = "deploy_doc"
 
 
+class WorkspaceStatus(StrEnum):
+    ACTIVE = "active"
+    DESTROYED = "destroyed"
+
+
 class PullRequestState(StrEnum):
     OPEN = "open"
     CLOSED = "closed"
@@ -140,12 +145,16 @@ class CIStatus(StrEnum):
 
 
 class TestRunSource(StrEnum):
+    __test__ = False  # not a pytest class
+
     CI = "ci"
     SANDBOX = "sandbox"
     QA_AGENT = "qa_agent"
 
 
 class TestRunStatus(StrEnum):
+    __test__ = False
+
     RUNNING = "running"
     PASSED = "passed"
     FAILED = "failed"

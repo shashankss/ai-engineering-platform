@@ -17,11 +17,11 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.types import Command
 
 from app.core.locks import exclusive
-from app.domain.enums import WorkflowStatus
+from app.domain.enums import CIStatus, WorkflowStatus
 from app.domain.principal import SYSTEM
 from app.events.outbox import record_event
 from app.persistence.base import utcnow
-from app.persistence.models import A2ATask, WorkflowRun
+from app.persistence.models import A2ATask, PullRequest, WorkflowRun
 from app.services.delegation import TERMINAL
 from app.workflows.lifecycle import WorkflowDeps, build_lifecycle_graph
 
@@ -128,6 +128,12 @@ class WorkflowRunner:
                 if a2a is not None and a2a.state in TERMINAL:
                     run.status = WorkflowStatus.QUEUED
                     run.resume_payload = {"a2a_task_id": str(a2a.id), "state": a2a.state.value}
+            if status == WorkflowStatus.INTERRUPTED and pending and pending.get("kind") == "ci":
+                # CI may have finished between the node's check and this interrupt being recorded.
+                pr = await s.get(PullRequest, uuid.UUID(str(pending["pull_request_id"])))
+                if pr is not None and pr.ci_status != CIStatus.PENDING:
+                    run.status = WorkflowStatus.QUEUED
+                    run.resume_payload = {"pull_request_id": str(pr.id), "ci_status": pr.ci_status.value}
             event = {
                 WorkflowStatus.FAILED: "workflow.failed",
                 WorkflowStatus.INTERRUPTED: "workflow.interrupted",

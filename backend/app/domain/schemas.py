@@ -330,7 +330,89 @@ class ArtifactOut(ORM):
     created_at: datetime
 
 
+class ToolInvocationOut(ORM):
+    id: uuid.UUID
+    server: str
+    tool: str
+    decision: str
+    reason: str | None
+    args_redacted: dict[str, Any] | None
+    exit_code: int | None
+    duration_ms: int | None
+    result_summary: str | None
+    error: str | None
+    workspace_key: str | None
+    created_at: datetime
+
+
 class ExecutionDetail(ExecutionOut):
     llm_calls: list[LLMCallOut]
     a2a_tasks: list[A2ATaskOut]
     artifacts: list[ArtifactOut] = []
+    tool_invocations: list[ToolInvocationOut] = []
+
+
+# --------------------------------------------------------------------------- development (Phase 5)
+
+
+class RepositoryLink(BaseModel):
+    full_name: str = Field(min_length=3, max_length=200, description="owner/name")
+    default_branch: str | None = Field(default=None, max_length=200)
+
+
+class RepositoryOut(ORM):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    full_name: str
+    default_branch: str
+    github_repo_id: int
+    created_at: datetime
+
+
+class TestRunOut(ORM):
+    __test__ = False
+    id: uuid.UUID
+    task_id: uuid.UUID
+    source: str
+    head_sha: str | None
+    status: str
+    total: int | None
+    failed: int | None
+    created_at: datetime
+
+
+class PullRequestOut(ORM):
+    id: uuid.UUID
+    task_id: uuid.UUID | None
+    task_title: str | None = None
+    number: int
+    url: str | None
+    title: str | None
+    head_branch: str
+    base_branch: str | None
+    head_sha: str
+    state: str
+    ci_status: str
+    created_at: datetime
+    test_runs: list[TestRunOut] = []
+
+
+class WorkspaceOut(ORM):
+    id: uuid.UUID
+    task_id: uuid.UUID | None
+    key: str
+    repo_full_name: str
+    branch: str
+    base_branch: str
+    status: str
+    created_at: datetime
+    destroyed_at: datetime | None
+
+
+class DevelopmentOut(BaseModel):
+    repository: RepositoryOut | None
+    github_configured: bool
+    tools_configured: bool
+    pull_requests: list[PullRequestOut]
+    workspaces: list[WorkspaceOut]
+    sandbox_test_runs: list[TestRunOut]

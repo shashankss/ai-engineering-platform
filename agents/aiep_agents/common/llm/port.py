@@ -8,14 +8,34 @@ from typing import Any, Literal, Protocol, TypeVar
 
 from pydantic import BaseModel
 
-Role = Literal["system", "user", "assistant"]
+Role = Literal["system", "user", "assistant", "tool"]
 T = TypeVar("T", bound=BaseModel)
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """A function call requested by the model (OpenAI tool-call shape). `arguments` is the raw JSON text."""
+
+    id: str
+    name: str
+    arguments: str
 
 
 @dataclass(frozen=True)
 class Message:
     role: Role
     content: str
+    tool_calls: tuple[ToolCall, ...] = ()  # assistant messages that call tools
+    tool_call_id: str | None = None  # tool messages: which call this answers
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    """A tool the model may call: name, description and JSON Schema of its arguments."""
+
+    name: str
+    description: str
+    parameters: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -27,6 +47,7 @@ class ChatRequest:
     max_tokens: int | None = None
     json_schema: dict[str, Any] | None = None  # ask for a JSON object matching this schema
     schema_name: str = "result"
+    tools: tuple[ToolSpec, ...] = ()  # offer these tools; the answer may then be tool calls instead of text
 
     @property
     def model_chain(self) -> list[str]:
@@ -48,6 +69,8 @@ class ChatResult:
     cost_usd: Decimal
     latency_ms: int
     attempts: int = 1
+    tool_calls: tuple[ToolCall, ...] = ()
+    finish_reason: str | None = None
 
 
 class LLMError(Exception):

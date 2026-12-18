@@ -19,8 +19,11 @@ x-backend: &backend
 networks:
   edge: {}
   core: {}
-  tools: { internal: true }     # Phase 5: agents <-> mcp-gateway <-> sandbox-runner
-  sandbox: { internal: true }   # Phase 5: sandbox containers, egress only via proxy
+  tools: { internal: true }     # Phase 5: engineering agent <-> mcp-gateway <-> sandbox-runner
+  sandbox:                      # Phase 5: workspace containers; the egress proxy is the only way out
+    name: aiep_sandbox
+    internal: true
+  egress: {}                    # the egress proxy's outbound side
 
 volumes:
   pgdata: {}
@@ -28,7 +31,8 @@ volumes:
   miniodata: {}
   opdata: {}
   oppgdata: {}
-  workspaces: {}
+  workspaces: { name: aiep_workspaces }   # one sub-directory per workspace; sandboxes mount only theirs
+  gitdirs: {}                              # git metadata, mounted only in the MCP gateway
   artifacts: {}       # local artifact store until the S3-compatible store is chosen
 
 services:
@@ -146,6 +150,12 @@ services:
     env_file: ../.env
     environment:
       AGENT_PUBLIC_URL: http://supervisor-agent:8080
+      GITHUB_TOKEN: ""
+      GITHUB_WEBHOOK_SECRET: ""
+      MCP_TOKEN_SECRET: ""
+      MCP_ADMIN_TOKEN: ""
+      SANDBOX_RUNNER_TOKEN: ""
+      TOOL_AUDIT_TOKEN: ""
     restart: unless-stopped
     networks: [core]            # no tools network: the supervisor has no tool access
 
@@ -158,25 +168,53 @@ services:
     env_file: ../.env
     environment:
       AGENT_PUBLIC_URL: http://engineering-agent:8080
+      GITHUB_TOKEN: ""
+      GITHUB_WEBHOOK_SECRET: ""
+      MCP_TOKEN_SECRET: ""
+      MCP_ADMIN_TOKEN: ""
+      SANDBOX_RUNNER_TOKEN: ""
+      TOOL_AUDIT_TOKEN: ""
     restart: unless-stopped
     networks: [core, tools]     # tools: MCP gateway (Phase 5)
 
-  # ---------------------------------------------------------------- Phase 5 (build contexts added then)
-
+  # ---------------------------------------------------------------- Phase 5: tools, sandboxes, egress
+  # Explicit environments (no env_file): each service gets only the secrets it needs.
   mcp-gateway:
-    profiles: [tools, full]
-    build: ../mcp
-    env_file: ../.env
-    volumes: ["workspaces:/workspaces"]
-    networks: [tools]
+    build:
+      context: ../mcp
+      additional_contexts: { contracts: ../contracts }
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      MCP_TOKEN_SECRET: ${MCP_TOKEN_SECRET}
+      MCP_ADMIN_TOKEN: ${MCP_ADMIN_TOKEN}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      SANDBOX_RUNNER_URL: http://sandbox-runner:8080
+      SANDBOX_RUNNER_TOKEN: ${SANDBOX_RUNNER_TOKEN}
+      PLATFORM_INTERNAL_URL: http://api:8000
+      TOOL_AUDIT_TOKEN: ${TOOL_AUDIT_TOKEN}
+    volumes: ["workspaces:/workspaces", "gitdirs:/gitdirs"]
+    depends_on: [sandbox-runner]
+    restart: unless-stopped
+    networks: [tools, core]     # core: platform audit API and GitHub
 
   sandbox-runner:
-    profiles: [tools, full]
     build: ../sandbox
-    volumes: ["workspaces:/workspaces"]
-    networks: [tools, sandbox]
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      SANDBOX_RUNNER_TOKEN: ${SANDBOX_RUNNER_TOKEN}
+      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-python:3.12-slim}
+    # The only service with the Docker socket (root:root 0660 on Docker Desktop): non-root user + socket group.
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    group_add: ["${DOCKER_SOCKET_GID:-0}"]
+    restart: unless-stopped
+    networks: [tools]
 
   egress-proxy:
-    profiles: [tools, full]
-    image: ubuntu/squid:latest
-    networks: [sandbox, core]
+    build: ../sandbox
+    command: ["python", "-m", "aiep_sandbox.proxy"]
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      EGRESS_ALLOW: ${EGRESS_ALLOW:-pypi.org,files.pythonhosted.org,registry.npmjs.org,github.com,codeload.github.com,objects.githubusercontent.com}
+    healthcheck: { disable: true }
+    restart: unless-stopped
+    networks: [sandbox, egress]

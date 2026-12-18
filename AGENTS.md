@@ -20,9 +20,9 @@ backend/            FastAPI app, domain, persistence, integrations, workflows (L
 contracts/          aiep_contracts: shared wire contracts (A2A subset, skill payloads, SRS/WorkPlan). Pure Pydantic
 agents/aiep_agents/common/      BaseAgent, A2A server wrapper, Agent Card, LLM gateway (OpenRouter), metering, prompts
 agents/aiep_agents/supervisor/  Supervisor agent (prompts/<skill>/<version>.md, golden-file tested)
-agents/aiep_agents/engineering/ Engineering Agent: architecture/schema/API design (Phase 4); MCP tools in Phase 5
-mcp/                Scoped MCP tool servers (fs, terminal, github) + policy gate
-sandbox/            Sandbox runner image + API
+agents/aiep_agents/engineering/ Engineering Agent: design skills (Phase 4); code.implement, tests.write, pr.submit over MCP (Phase 5)
+mcp/aiep_mcp/       MCP tool gateway (fs, terminal, git, github tools) + policy gate + audit client + workspace admin API
+sandbox/aiep_sandbox/ Sandbox runner (Docker Engine API, one locked-down container per workspace) + egress allow-list proxy
 frontend/           React + TS + Vite command center
 deploy/             docker-compose, traefik, env templates
 docs/               Architecture, plan, progress, runbooks
@@ -66,6 +66,9 @@ tests/e2e/          Cross-service tests
 ## Common commands
 - Backend: `cd backend && .venv/Scripts/python -m pytest -q -rs`, `ruff check . && ruff format --check .`, `mypy app`
 - Agents: `cd agents && .venv/Scripts/python -m pytest -q -rs`, `ruff check . ../contracts`, `mypy aiep_agents ../contracts/aiep_contracts tests`
+- MCP gateway: `cd mcp && .venv/Scripts/python -m pytest -q -rs`, `ruff check .`, `mypy aiep_mcp tests`
+- Sandbox: `cd sandbox && .venv/Scripts/python -m pytest -q -rs`, `ruff check .`, `mypy aiep_sandbox tests`
+- Live Phase 5 checks (stack up): `deploy/e2e/phase5_sandbox.py` (inside mcp-gateway), `phase5_tools.py`, `phase5_agent_tools.py`, `phase5_development.py` (needs `GITHUB_TOKEN`)
 - Setup (each venv): `pip install -e ../contracts -e ".[dev]"`. Windows with Smart App Control: see decisions.md
 - Prompt changed on purpose: `UPDATE_GOLDEN=1 pytest -k golden` and review the diff
 - New migration: edit models, then `alembic revision --autogenerate -m "..."`, review it, and run `alembic check`

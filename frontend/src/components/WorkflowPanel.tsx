@@ -16,6 +16,15 @@ const STAGES: { node: string; label: string }[] = [
   { node: "validate", label: "Supervisor review" },
   { node: "arch_approval", label: "Architecture approval" },
   { node: "done", label: "Ready for development" },
+  { node: "repo", label: "Repository" },
+  { node: "pick_task", label: "Next task" },
+  { node: "workspace", label: "Workspace" },
+  { node: "implement", label: "Implement" },
+  { node: "tests", label: "Tests" },
+  { node: "pr", label: "Pull request" },
+  { node: "ci", label: "CI" },
+  { node: "task_result", label: "Task result" },
+  { node: "dev_done", label: "Development round done" },
 ];
 const stageOf = (node: string | null) => (node ?? "").replace(/_wait$/, "");
 
@@ -65,6 +74,12 @@ export function WorkflowPanel({ projectId }: { projectId: string }) {
       )}
       {run.status === "interrupted" && run.pending_interrupt?.kind === "a2a" && (
         <p>Waiting for an agent: <code>{run.pending_interrupt.skill}</code> (resumes when the agent reports back)</p>
+      )}
+      {run.status === "interrupted" && run.pending_interrupt?.kind === "repository" && (
+        <p>Waiting for a GitHub repository: link one in the Development section below.</p>
+      )}
+      {run.status === "interrupted" && run.pending_interrupt?.kind === "ci" && (
+        <p>Waiting for CI on pull request #{run.pending_interrupt.number} (resumes when GitHub reports the result)</p>
       )}
       {run.status === "failed" && run.error && <p className="error">{run.error}</p>}
       {retry.error && <p className="error">{(retry.error as Error).message}</p>}

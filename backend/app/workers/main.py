@@ -17,15 +17,20 @@ from app.domain.enums import AgentRole
 from app.events.bus import RedisStreamBus
 from app.events.outbox import relay_outbox
 from app.integrations.a2a.http import A2AHttpClient
+from app.integrations.github.client import GitHubClient
+from app.integrations.github.port import SourceControl
 from app.integrations.openproject.client import OpenProjectClient
 from app.integrations.openproject.mapping import Vocabulary
 from app.integrations.storage.local import LocalArtifactStore
+from app.integrations.tools.http import GatewayWorkspaces
+from app.integrations.tools.port import WorkspaceProvisioner
 from app.persistence.db import Database
 from app.services import delegation
+from app.services import development as dev_svc
 from app.services import workflows as wf_svc
 from app.services.agents import refresh_registry
 from app.services.openproject_sync import OpenProjectSync
-from app.services.webhooks import process_openproject_webhooks
+from app.services.webhooks import process_github_webhooks, process_openproject_webhooks
 from app.workflows.checkpoint import open_checkpointer
 from app.workflows.lifecycle import WorkflowDeps
 from app.workflows.runner import WorkflowRunner, lock_name
@@ -54,6 +59,17 @@ async def startup(ctx: dict[str, Any]) -> None:
     ctx["agents"] = A2AHttpClient(
         settings.agent_a2a_token.get_secret_value(), timeout=settings.agent_call_timeout_seconds
     )
+    github: SourceControl | None = (
+        GitHubClient(settings.github_token.get_secret_value(), settings.github_api_url)
+        if settings.github_enabled
+        else None
+    )
+    workspaces: WorkspaceProvisioner | None = (
+        GatewayWorkspaces(settings.mcp_admin_url, settings.mcp_admin_token.get_secret_value())
+        if settings.tools_enabled
+        else None
+    )
+    ctx["github"], ctx["workspaces"] = github, workspaces
     stack = AsyncExitStack()
     ctx["exit_stack"] = stack
     checkpointer = await stack.enter_async_context(open_checkpointer(settings.database_url))
@@ -63,12 +79,16 @@ async def startup(ctx: dict[str, Any]) -> None:
         store=LocalArtifactStore(settings.artifacts_dir),
         settings=settings,
         redis=ctx["redis_events"],
+        github=github,
+        workspaces=workspaces,
     )
     ctx["workflows"] = WorkflowRunner(deps, checkpointer, ctx["redis_events"])
     log.info(
         "worker_started",
         openproject_sync=ctx["op_sync"] is not None,
         agent_registry=len(settings.agent_registry),
+        github=github is not None,
+        tools=workspaces is not None,
         checkpointer=type(checkpointer).__name__,
     )
 
@@ -80,6 +100,9 @@ async def shutdown(ctx: dict[str, Any]) -> None:
         await ctx["exit_stack"].aclose()
     if ctx.get("agents"):
         await ctx["agents"].aclose()
+    for key in ("github", "workspaces"):
+        if ctx.get(key) is not None:
+            await ctx[key].aclose()
     await ctx["redis_events"].aclose()
     await ctx["db"].dispose()
 
@@ -182,6 +205,28 @@ async def workflow_recover_job(ctx: dict[str, Any]) -> int:
     return requeued
 
 
+async def github_webhooks_job(ctx: dict[str, Any]) -> int:
+    """Apply received GitHub webhooks (PR state, CI results)."""
+    return await process_github_webhooks(ctx["db"].sessionmaker, ctx.get("github"))
+
+
+async def ci_poll_job(ctx: dict[str, Any]) -> dict[str, int] | None:
+    """Poll GitHub for CI results of open PRs (missed webhooks, or GitHub cannot reach this platform)."""
+    github: SourceControl | None = ctx.get("github")
+    if github is None:
+        return None
+    settings: Settings = ctx["settings"]
+    counts = await dev_svc.poll_ci(
+        ctx["db"].sessionmaker,
+        github,
+        min_interval_seconds=settings.ci_poll_seconds,
+        timeout_minutes=settings.ci_timeout_minutes,
+    )
+    if counts["completed"] or counts["timed_out"] or counts["errors"]:
+        log.info("ci_polled", **counts)
+    return counts
+
+
 EVERY_SECOND = set(range(60))
 
 
@@ -196,6 +241,8 @@ class WorkerSettings:
         run_workflow_job,
         workflow_recover_job,
         a2a_reconcile_job,
+        github_webhooks_job,
+        ci_poll_job,
     ]
     cron_jobs = [
         # Relay is idempotent and uses SKIP LOCKED; every second keeps SSE latency low.
@@ -213,6 +260,8 @@ class WorkerSettings:
         cron(workflow_dispatch_job, second=set(range(0, 60, 2)), unique=True),
         cron(workflow_recover_job, second={45}, unique=True),
         cron(a2a_reconcile_job, second={15, 45}, unique=True),
+        cron(github_webhooks_job, second=set(range(1, 60, 2)), unique=True),
+        cron(ci_poll_job, second=set(range(5, 60, 10)), unique=True),
     ]
     on_startup = startup
     on_shutdown = shutdown

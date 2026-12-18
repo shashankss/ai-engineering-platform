@@ -46,6 +46,10 @@ from app.workflows.lifecycle import (
 MAX_STEP_ATTEMPTS = 3
 Inputs = Callable[[WorkflowDeps, LifecycleState], Awaitable[dict[str, Any]]]
 Save = Callable[[WorkflowDeps, LifecycleState, SkillOutcome, uuid.UUID], Awaitable[LifecycleState]]
+KeyOf = Callable[[LifecycleState], str]
+# Inputs that need the new execution's id (e.g. a tool token bound to it): built per submit.
+Bind = Callable[[WorkflowDeps, LifecycleState], Awaitable[Callable[[uuid.UUID], dict[str, Any]]]]
+TaskOf = Callable[[LifecycleState], uuid.UUID | None]
 
 
 class DelegationFailed(Exception):
@@ -72,11 +76,22 @@ async def _run_attempts(deps: WorkflowDeps, state: LifecycleState) -> int:
         return run.attempts if run else 0
 
 
-def delegated_step(name: str, skill: str, inputs: Inputs, save: Save) -> tuple[Any, Any]:
+def delegated_step(
+    name: str,
+    skill: str,
+    inputs: Inputs,
+    save: Save,
+    *,
+    key_of: KeyOf | None = None,
+    bind: Bind | None = None,
+    task_of: TaskOf | None = None,
+) -> tuple[Any, Any]:
     async def submit(state: LifecycleState, runtime: Runtime[WorkflowDeps]) -> LifecycleState:
         deps = runtime.context
         project_id, run_id = _ids(state)
         await _mark(deps, state, name)
+        # A failed task releases its key (collect), so a retry under the same key submits a fresh task.
+        key = key_of(state) if key_of else f"{run_id}:{name}:{state.get('arch_revision', 0)}"
         a2a_id = await delegation.submit(
             deps.sessionmaker,
             deps.agents,
@@ -84,9 +99,11 @@ def delegated_step(name: str, skill: str, inputs: Inputs, save: Save) -> tuple[A
             skill=skill,
             inputs=await inputs(deps, state),
             workflow_node=name,
-            key=f"{run_id}:{name}:{state.get('arch_revision', 0)}",
+            key=key,
             callback_base_url=deps.settings.platform_internal_url,
             breakers=deps.breakers(),
+            task_id=task_of(state) if task_of else None,
+            bind_inputs=await bind(deps, state) if bind else None,
         )
         return {"steps": _with_step(state, name, a2a_task_id=str(a2a_id), status="submitted")}
 
@@ -363,6 +380,15 @@ def _route_halt(state: LifecycleState) -> str:
     return END
 
 
+DESIGN_STEPS = ["arch", "schema", "api", "validate"]
+
+
+def add_halt(g: StateGraph[Any, Any, Any, Any], steps: list[str]) -> None:
+    """One `halt` node for every delegated step: fails the run, or resumes the failed step after a retry."""
+    g.add_node("halt", halt)
+    g.add_conditional_edges("halt", _route_halt, [*steps, END])
+
+
 def add_design_stages(g: StateGraph[Any, Any, Any, Any], *, after: str, done: str) -> None:
     targets = {"arch", "schema", "api", "validate", "arch_approval", "halt"}
     for name, skill, inputs, save in STEPS:
@@ -372,7 +398,5 @@ def add_design_stages(g: StateGraph[Any, Any, Any, Any], *, after: str, done: st
         g.add_edge(name, f"{name}_wait")
         g.add_conditional_edges(f"{name}_wait", _route_wait(name), sorted(targets | set(NEXT.values())))
     g.add_node("arch_approval", arch_approval)
-    g.add_node("halt", halt)
     g.add_edge(after, "arch")
     g.add_conditional_edges("arch_approval", _route_after_arch_approval(done), [done, "arch", END])
-    g.add_conditional_edges("halt", _route_halt, ["arch", "schema", "api", "validate", END])

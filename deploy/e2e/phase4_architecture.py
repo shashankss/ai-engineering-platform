@@ -45,11 +45,20 @@ with httpx.Client(timeout=30) as c:
     pid = c.post(f"{P}/projects", headers=h, json={"name": f"Phase 4 demo {int(time.time())}", "requirement_text": REQUIREMENT}).json()["id"]
     print("project", pid)
 
+    DEV_NODES = {"repo", "pick_task", "workspace", "implement", "implement_wait", "tests", "tests_wait", "pr", "pr_wait", "ci_wait", "task_result", "dev_done"}
+
     def wf():
         w = c.get(f"{P}/projects/{pid}/workflow", headers=h).json()
-        if w["status"] == "failed":
+        if w["status"] == "failed" and w["current_node"] not in DEV_NODES:
             raise SystemExit(f"  FAIL workflow failed at {w['current_node']}: {w['error']}")
         return w
+
+    def past_architecture(x):
+        # Phase 5: with the development stage on, the run continues into stages 8-11 (and stops at `repo`
+        # with "GitHub is not configured" until GITHUB_TOKEN is set). Phase 4 ends at architecture approval.
+        if x["status"] == "completed" or x["current_node"] in DEV_NODES:
+            return x
+        return None
 
     def approval(kind):
         items = c.get(f"{P}/approvals?status=pending&project_id={pid}", headers=h).json()
@@ -75,10 +84,15 @@ with httpx.Client(timeout=30) as c:
 
     print("4. human architecture approval")
     assert c.post(f"{P}/approvals/{a['id']}/decision", headers=h, json={"decision": "approve", "comment": "Go"}).status_code == 200
-    w = wait(lambda: (lambda x: x if x["status"] == "completed" else None)(wf()), "workflow completed")
+    w = wait(lambda: past_architecture(wf()), "workflow past architecture approval")
     project = c.get(f"{P}/projects/{pid}", headers=h).json()
-    assert (w["outcome"], project["status"]) == ("architecture_approved", "development"), (w, project["status"])
-    print(f"  ok  outcome {w['outcome']}, project status {project['status']}")
+    assert project["status"] == "development", project["status"]
+    if w["status"] == "completed":
+        assert w["outcome"] == "architecture_approved", w
+        print(f"  ok  outcome {w['outcome']}, project status {project['status']}")
+    else:
+        print(f"  ok  project status {project['status']}; development stage reached ({w['current_node']}: {w['status']}"
+              + (f", {w['error'][:80]}" if w.get("error") else "") + ")")
 
     execs = c.get(f"{P}/executions?project_id={pid}", headers=h).json()
     by_skill = {e["skill"]: e for e in execs}

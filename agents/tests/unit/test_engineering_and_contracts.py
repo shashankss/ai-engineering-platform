@@ -67,7 +67,14 @@ class TestEngineeringSkills:
         assert [r.max_tokens for r in gw.requests] == [10_000, 8_000, 8_000]
         assert "<architecture>" in gw.requests[1].messages[1].content  # schema design sees the architecture
         card = agent.card("http://engineering-agent:8080")
-        assert card.skill_ids() == [SKILL_ARCHITECTURE, SKILL_SCHEMA, SKILL_API]
+        assert card.skill_ids() == [
+            SKILL_ARCHITECTURE,
+            SKILL_SCHEMA,
+            SKILL_API,
+            "code.implement",
+            "tests.write",
+            "pr.submit",
+        ]
 
     async def test_revision_carries_feedback_and_previous(self) -> None:
         gw = FakeGateway({"ArchitectureDesign": architecture()})
@@ -222,7 +229,8 @@ class TestSdkContract:
         )
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://eng") as c:
             card = sdk.AgentCard.model_validate((await c.get(CARD_PATH)).json())
-            assert [s.id for s in card.skills] == [SKILL_ARCHITECTURE, SKILL_SCHEMA, SKILL_API]
+            assert [s.id for s in card.skills][:3] == [SKILL_ARCHITECTURE, SKILL_SCHEMA, SKILL_API]
+            assert [s.id for s in card.skills][3:] == ["code.implement", "tests.write", "pr.submit"]
             assert card.protocol_version == "0.3.0"
             payload = send_payload(push_url="http://cb", blocking=True)
             sdk.SendMessageRequest.model_validate(payload)  # what the orchestrator sends

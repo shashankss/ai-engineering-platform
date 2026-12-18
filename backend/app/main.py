@@ -16,6 +16,8 @@ from app.core.config import Settings, get_settings
 from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging, get_logger
 from app.events.bus import EventBus, RedisStreamBus
+from app.integrations.github.client import GitHubClient
+from app.integrations.github.port import SourceControl
 from app.integrations.storage.local import LocalArtifactStore
 from app.integrations.storage.port import ArtifactStore
 from app.persistence.db import Database
@@ -31,6 +33,7 @@ def create_app(
     redis: Redis | None = None,
     bus: EventBus | None = None,
     artifacts: ArtifactStore | None = None,
+    github: SourceControl | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     settings.validate_for_runtime()
@@ -48,6 +51,11 @@ def create_app(
         )
         app.state.sse_block_ms = 15000
         app.state.artifacts = artifacts or LocalArtifactStore(settings.artifacts_dir)
+        app.state.github = github or (
+            GitHubClient(settings.github_token.get_secret_value(), settings.github_api_url)
+            if settings.github_enabled
+            else None
+        )
         try:
             async with app.state.db.sessionmaker() as session:
                 await ensure_bootstrap_admin(session, settings)
@@ -55,6 +63,8 @@ def create_app(
             log.exception("bootstrap_admin_failed")  # e.g. migrations not applied yet; readiness reports it
         log.info("api_started", environment=settings.environment)
         yield
+        if app.state.github is not None:
+            await app.state.github.aclose()
         await app.state.redis.aclose()
         await app.state.db.dispose()
 

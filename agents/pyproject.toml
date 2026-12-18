@@ -11,6 +11,7 @@ dependencies = [
   "pydantic-settings>=2.6",
   "httpx>=0.28",
   "structlog>=24.4",
+  "mcp==2.3.0",
 ]
 
 [project.optional-dependencies]

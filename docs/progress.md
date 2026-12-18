@@ -271,3 +271,63 @@ Install Docker Desktop (WSL2 backend), confirm the open decisions, then start Ph
 1. Owner: add the free OpenRouter key and run the real-model checks listed above.
 2. ~~Open and merge the PRs~~: #3 and #4 merged 2026-12-18, CI green.
 3. Phase 5 (GitHub + MCP + sandboxes) needs the **GitHub auth decision** (GitHub App vs fine-grained PAT, and a test repo). See decisions.md → Pending.
+
+## 2026-12-18 — Phase 5: GitHub + MCP + sandboxes
+
+**Branch:** `phase-5/github` (from `main` after the Phase 3/4 merge). **Status:** ✅ Steps 1–5 built and tested. The tool chain and sandbox isolation are **verified live** on the Docker stack. **Pending: the real GitHub run** (branch → commit → PR → CI on `shashankss/aiep-sandbox`), which needs the owner's fine-grained PAT in `.env` (`GITHUB_TOKEN`). The script for it is ready: `deploy/e2e/phase5_development.py`.
+
+### Owner decisions used
+- GitHub auth: **fine-grained PAT on the owner's account**, scoped to one repo. Test repo created: private `shashankss/aiep-sandbox` (README + `pytest` CI workflow, first run green).
+
+### Delivered
+- **Sandbox runner** (`sandbox/`, new service, the only holder of the Docker socket). One container per workspace, created through the Docker Engine API:
+  - non-root uid 10001, read-only root filesystem, `CapDrop: ALL`, `no-new-privileges`, CPU/memory/pids limits, private IPC, `/tmp` tmpfs;
+  - mounts only its own workspace (a **sub-path** of the shared `aiep_workspaces` volume), never host paths or the socket;
+  - sits on the internal `aiep_sandbox` network. The **egress proxy** (CONNECT only, host + port allow-list, every decision logged) is the only way out;
+  - commands run as argv (no shell), wrapped in `timeout -s KILL`, output tail-limited; a reaper removes containers after their TTL.
+- **MCP gateway** (`mcp/`, new service, official MCP Python SDK 2.3, streamable HTTP):
+  - tools: `read_file`, `write_file`, `delete_file`, `list_dir`, `search`, `run_command`, `git_status`, `git_diff`, `git_commit`, `push`, `open_pull_request`, `get_checks`. **No merge tool**;
+  - per-execution **tool tokens** (HMAC-signed claims in `contracts/aiep_contracts/tooltoken.py`), minted by the worker and bound to one workspace, repo, branch and agent execution, expiring after 2 h;
+  - **policy gate**: paths stay in the workspace (no `..`, absolute paths, symlink escapes or `.git`), command allow/deny lists (shells, git, curl, docker, sudo… always denied; no custom package indexes), pushes only to the token's branch under `ai/<project>/`, never to protected branches, PRs only into the base branch;
+  - **audit before execution**: each call (allowed or denied, with the reason) is recorded on the platform first. If the audit is unreachable, the call is refused. Contents are stored as size + hash only;
+  - git runs in the gateway against a git dir **outside the sandbox's view** (`/gitdirs/<id>`), with hooks/fsmonitor disabled. The GitHub token goes through git's environment config, never on a command line, in a remote URL or in `.git/config`. Agents never get it.
+- **Engineering skills** `code.implement`, `tests.write` (bounded LLM tool loops; they offer only workspace tools, no commit/push/PR; files and commands are recorded as evidence) and `pr.submit` (deterministic commit → push → open PR, idempotent). LLM gateway gained tool calling. New prompts with golden files.
+- **Platform**:
+  - GitHub REST adapter (read-only: repo, PRs, check runs + statuses);
+  - repository link API, validated on GitHub (exists, token can push);
+  - signed GitHub webhooks (`X-Hub-Signature-256`, deduplicated by delivery id, processed in the worker) plus a **CI poller** for missed webhooks or setups GitHub cannot reach, with a CI timeout;
+  - CI is applied once per PR head SHA and creates a `test_runs` row;
+  - internal tool-audit API (blocked at Traefik from outside);
+  - migration 0005: `workspaces` table, audit columns, PR details, one repo shared by several projects.
+- **Workflow stages 8–11**: `done → repo` (waits for a link, or uses `GITHUB_DEFAULT_REPO`) `→ pick_task` (ready task whose dependencies are done) `→ workspace → implement → tests → pr → ci_wait → task_result`, at most `DEV_MAX_TASKS_PER_RUN` per run.
+  - Agent steps reuse the Phase 4 async delegation. The tool token is bound to each new execution and is never stored (the A2A trail keeps input names only).
+  - The PR is recorded from GitHub's own view, not the agent's claim.
+  - CI pass sets the task to `in_review` (a person merges). CI failure sets it to `blocked` (rework is Phase 6).
+  - `DEVELOPMENT_STAGE_ENABLED=false` keeps the Phase 4 ending.
+- **UI**: Development section on the project page (repository link, PRs with CI status and test runs, sandbox test runs, workspaces); workflow panel shows stages 8–11 and the repository/CI waits; execution details list tool calls with denials.
+- **CI**: new `mcp` and `sandbox` jobs.
+
+### Test results (home machine)
+| Check | Result |
+|---|---|
+| Backend `pytest` | **176 passed, 5 skipped** (+16 `test_development.py`: whole stage with webhook CI, CI failure, repository wait, link validation, dependencies, halt + retry resumes the failed step, workspace errors, not-configured message, webhook intake (signature, duplicate, unconfigured), CI webhooks replayed twice apply once, poller and timeout, PR merged event, tool audit API; +3 adapter tests) |
+| Agents `pytest` | **74 passed, 2 skipped** (+11: tool loops, tools outside the skill's set refused, bad arguments, denials fed back, step limit, gateway down = retryable, pr.submit flow and failure, token hidden, golden prompts, OpenRouter tool-calling wire) |
+| MCP gateway `pytest` | **60 passed, 1 skipped** (the symlink-escape test needs symlink privileges on Windows; runs in Linux CI): path traversal and `.git`, commands, protected-branch pushes, tokens, every call audited / no audit no call, real git against a local bare remote (commit, push, idempotent PR, retry continues from the pushed branch, planted hooks never run), MCP over streamable HTTP with valid/invalid tokens, admin API, client paths |
+| Sandbox `pytest` | **29 passed**: container spec locked down, workspace id validation, idempotent ensure, exec + timeout + output limits, cwd confinement, reaper, proxy allow/deny with real sockets |
+| Frontend vitest | **12 passed** (+3: repository link with validation error then PR with CI, workflow waiting for CI, tool calls with denials). eslint, tsc, build pass |
+| ruff / format / mypy --strict | pass (backend, agents, contracts, mcp, sandbox) |
+| PostgreSQL integration (Linux container + postgres:16): migrations 0001-0005, trigger, CHECKs, workflow surviving a worker restart | ✅ **3 passed** (2 skipped: live GitHub / OpenProject need credentials) |
+| Live: migration 0005 on PostgreSQL; smoke OK; `/api/v1/internal/tool-invocations` blocked from outside (418) | ✅ |
+| Live: `deploy/e2e/phase5_sandbox.py` (real clone + sandbox): uid 10001, no capabilities, no-new-privileges, no Docker socket, only `/workspace` mounted, other workspaces invisible, read-only rootfs, workspace writable, no direct egress, non-allow-listed host 403 at the proxy, pypi.org reachable, `pip` works, command killed at its timeout | ✅ all 18 checks |
+| Live: `deploy/e2e/phase5_tools.py` (real MCP client → gateway → platform audit in PostgreSQL → sandbox) | ✅ pytest passes in the sandbox; `..`, `curl` and `.git/hooks` denied; 9/9 calls recorded against the agent execution, denials with reasons, no file contents stored. **Found and fixed a real bug**: a trailing slash made the API answer 307 and the gateway (correctly) refused every call |
+| Live: `deploy/e2e/phase5_agent_tools.py` (worker → A2A `code.implement` + `tests.write` → Engineering Agent with scripted LLM and its real MCP client → gateway → sandbox) | ✅ module and tests written, `pip` + `pytest` exit 0 in the sandbox, token not echoed, 6 tool calls audited |
+| Real GitHub run (`deploy/e2e/phase5_development.py`: branch → commit → PR → CI on `aiep-sandbox`) and `tests/integration/test_github_live.py` | **NOT RUN**: needs `GITHUB_TOKEN` |
+| Real free-model runs (Phases 3–5) | **NOT RUN**: needs `OPENROUTER_API_KEY` |
+
+### Phase 5 exit criterion
+"One OpenProject task becomes a real PR with passing CI on the test repo, and every tool call is audited": **every link except the GitHub push/PR is verified live**. The GitHub steps are covered by unit tests against a real local git remote and a fake GitHub API. The live run is one command once the PAT is in `.env`.
+
+### Next
+1. Owner: create the fine-grained PAT (repo `aiep-sandbox`; Contents, Pull requests, Commit statuses, Webhooks: read/write; Actions, Checks, Metadata: read), put it in `.env` as `GITHUB_TOKEN`, then `docker compose ... up -d api worker mcp-gateway`, start the stub agents and run `python deploy/e2e/phase5_development.py .env`.
+2. Owner: the OpenRouter key for the real-model runs.
+3. Phase 6 (QA, governance, observability) can start: rework loop on CI failure, Supervisor code review, the remaining approval types.
