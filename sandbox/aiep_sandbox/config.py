@@ -17,7 +17,9 @@ def secrets_dir() -> str | None:
 
 class SandboxSettings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
         env_ignore_empty=True,  # an empty variable falls back to the secret file (prod overlay blanks them)
         secrets_dir=secrets_dir(),
     )

@@ -89,7 +89,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install pip-audit -e ../contracts -e .   # local packages editable: skipped (not on PyPI)
-      - run: pip-audit -s osv --skip-editable --strict
+      - run: pip-audit -s osv --skip-editable   # the local packages are editable and not on PyPI
 
   audit-frontend:
     runs-on: ubuntu-latest
