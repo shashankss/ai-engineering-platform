@@ -79,6 +79,7 @@ def container_spec(s: SandboxSettings, workspace_id: str, now: float | None = No
             "Init": True,
             "IpcMode": "private",
             "RestartPolicy": {"Name": "no"},
+            **({"Runtime": s.sandbox_runtime} if s.sandbox_runtime else {}),
         },
     }
 

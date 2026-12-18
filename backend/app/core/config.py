@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from typing import Literal
 
@@ -11,8 +12,21 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 _INSECURE_PLACEHOLDERS = {"change-me", "", "changeme"}
 
 
+def secrets_dir() -> str | None:
+    """Docker secrets (one file per setting, named like the field: /run/secrets/jwt_secret). Environment
+    variables still win, so production keeps secret values out of .env and mounts them as secrets."""
+    path = os.environ.get("SECRETS_DIR", "/run/secrets")
+    return path if os.path.isdir(path) else None
+
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        env_ignore_empty=True,  # an empty variable falls back to the secret file (prod overlay blanks them)
+        secrets_dir=secrets_dir(),
+    )
 
     environment: Literal["development", "test", "staging", "production"] = "development"
     log_level: str = "INFO"
@@ -27,9 +41,24 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_issuer: str = "aiep"
     access_token_ttl_minutes: int = 60
+    login_max_failures: int = 10  # per email and per client IP within the window (0 = off)
+    login_lockout_seconds: int = 900
+    hsts_enabled: bool = False  # send Strict-Transport-Security (only behind TLS)
 
     bootstrap_admin_email: str | None = None
     bootstrap_admin_password: SecretStr | None = None
+
+    # Single sign-on (OpenID Connect). Enabled when issuer and client id are set; local logins keep working.
+    oidc_issuer: str = ""  # e.g. https://login.microsoftonline.com/<tenant>/v2.0, https://accounts.google.com
+    oidc_client_id: str = ""
+    oidc_client_secret: SecretStr = SecretStr("")
+    oidc_redirect_uri: str = ""  # default: {PUBLIC_BASE_URL}/api/v1/auth/oidc/callback
+    oidc_scopes: str = "openid email profile"
+    oidc_role_claim: str = ""  # e.g. "groups" or "roles"; empty = roles are managed in the platform
+    oidc_role_map: dict[str, str] = Field(default_factory=dict)  # {"aiep-admins": "admin", ...}
+    oidc_default_role: str = "viewer"
+    oidc_auto_provision: bool = True
+    oidc_provider_name: str = "SSO"  # label on the sign-in button
 
     # Service (agent/worker) tokens: comma separated "name:token" pairs.
     service_tokens: SecretStr = SecretStr("")
@@ -66,6 +95,8 @@ class Settings(BaseSettings):
     platform_internal_url: str = "http://api:8000"
     a2a_reconcile_after_seconds: int = 30
     circuit_breaker_threshold: int = 5
+    # Delegated tasks one agent works on at once (0 = no limit); further steps wait in line (fair, FIFO).
+    agent_max_inflight: int = 4
     circuit_breaker_cooldown_seconds: int = 60
     arch_approval_required: bool = True  # human architecture approval gate (stage 7)
     arch_max_auto_revisions: int = 2  # Supervisor "revise" verdicts before going to the human anyway
@@ -107,6 +138,7 @@ class Settings(BaseSettings):
     approval_ttl_hours: float = 0  # pending approvals expire after this (0 = never)
     notify_webhook_url: str = ""  # Slack-compatible incoming webhook for approvals and failures
     metrics_enabled: bool = True  # Prometheus /metrics (internal network only)
+    otel_exporter_otlp_endpoint: str = ""  # e.g. http://tempo:4318; empty = tracing off
 
     # Artifact store: a local volume until the S3-compatible store is chosen (decisions.md).
     artifacts_dir: str = "./.artifacts"
@@ -153,6 +185,14 @@ class Settings(BaseSettings):
         return self._split(self.agent_registry_urls)
 
     @property
+    def oidc_enabled(self) -> bool:
+        return bool(self.oidc_issuer and self.oidc_client_id)
+
+    @property
+    def oidc_redirect(self) -> str:
+        return self.oidc_redirect_uri or self.public_base_url.rstrip("/") + "/api/v1/auth/oidc/callback"
+
+    @property
     def github_enabled(self) -> bool:
         return bool(self.github_token.get_secret_value())
 
@@ -180,6 +220,7 @@ class Settings(BaseSettings):
             self.mcp_token_secret.get_secret_value(),
             self.mcp_admin_token.get_secret_value(),
             self.tool_audit_token.get_secret_value(),
+            self.oidc_client_secret.get_secret_value(),
         ]
         if self.bootstrap_admin_password:
             vals.append(self.bootstrap_admin_password.get_secret_value())

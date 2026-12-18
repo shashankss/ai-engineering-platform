@@ -2,14 +2,28 @@
 
 from __future__ import annotations
 
+import os
 from typing import Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def secrets_dir() -> str | None:
+    """Docker secrets (one file per setting, named like the field: /run/secrets/jwt_secret). Environment
+    variables still win, so production keeps secret values out of .env and mounts them as secrets."""
+    path = os.environ.get("SECRETS_DIR", "/run/secrets")
+    return path if os.path.isdir(path) else None
+
+
 class AgentSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        env_ignore_empty=True,  # an empty variable falls back to the secret file (prod overlay blanks them)
+        secrets_dir=secrets_dir(),
+    )
 
     environment: Literal["development", "test", "staging", "production"] = "development"
     log_level: str = "INFO"
@@ -20,6 +34,7 @@ class AgentSettings(BaseSettings):
     # Bearer token the orchestrator presents on A2A calls (shared with the worker).
     agent_a2a_token: SecretStr = SecretStr("")
     max_concurrency: int = 4
+    otel_exporter_otlp_endpoint: str = ""  # tracing off when empty
 
     openrouter_api_key: SecretStr = SecretStr("")
     openrouter_base_url: str = "https://openrouter.ai/api/v1"

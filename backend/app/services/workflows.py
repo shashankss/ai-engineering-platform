@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import Conflict, NotFound
 from app.domain.enums import WorkflowStatus
-from app.domain.principal import Principal
+from app.domain.principal import SYSTEM, Principal
 from app.events.outbox import record_event
 from app.persistence.base import utcnow
 from app.persistence.models import WorkflowRun
@@ -126,3 +126,43 @@ async def requeue(session: AsyncSession, run_id: uuid.UUID) -> bool:
         .execution_options(synchronize_session=False)
     )
     return bool(res.rowcount)  # type: ignore[attr-defined]
+
+
+async def wake_orphaned(session: AsyncSession) -> list[uuid.UUID]:
+    """Safety net: re-queue interrupted runs whose awaited event already happened (an agent task or CI that
+    finished) but whose wake-up was missed. Normally the event handler wakes them."""
+    from app.domain.enums import CIStatus
+    from app.persistence.models import A2ATask, PullRequest
+    from app.services.delegation import TERMINAL
+
+    woken: list[uuid.UUID] = []
+    runs = (
+        await session.scalars(
+            select(WorkflowRun).where(WorkflowRun.status == WorkflowStatus.INTERRUPTED).with_for_update()
+        )
+    ).all()
+    for run in runs:
+        pending = run.pending_interrupt or {}
+        payload: dict[str, str] | None = None
+        if pending.get("kind") == "a2a" and pending.get("a2a_task_id"):
+            a2a = await session.get(A2ATask, uuid.UUID(str(pending["a2a_task_id"])))
+            if a2a is not None and a2a.state in TERMINAL:
+                payload = {"a2a_task_id": str(a2a.id), "state": a2a.state.value}
+        elif pending.get("kind") == "ci" and pending.get("pull_request_id"):
+            pr = await session.get(PullRequest, uuid.UUID(str(pending["pull_request_id"])))
+            if pr is not None and pr.ci_status != CIStatus.PENDING:
+                payload = {"pull_request_id": str(pr.id), "ci_status": pr.ci_status.value}
+        if payload is not None:
+            run.status = WorkflowStatus.QUEUED
+            run.resume_payload = payload
+            record_event(
+                session,
+                event_type="workflow.resumed",
+                actor=SYSTEM,
+                entity_type="workflow_run",
+                entity_id=run.id,
+                project_id=run.project_id,
+                data={"reason": "missed_wakeup", **payload},
+            )
+            woken.append(run.id)
+    return woken

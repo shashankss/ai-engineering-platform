@@ -15,7 +15,7 @@ import time
 import httpx
 
 env = dict(re.findall(r"^([A-Z_]+)=(.*)$", open(sys.argv[1], encoding="utf-8").read(), re.M))
-P = "http://localhost:8080/api/v1"
+P = "http://127.0.0.1:8080/api/v1"
 if not env.get("GITHUB_TOKEN"):
     raise SystemExit("GITHUB_TOKEN is not set in .env (fine-grained PAT for the test repo); see .env.example")
 REPO = env.get("GITHUB_DEFAULT_REPO") or "shashankss/aiep-sandbox"

@@ -10,6 +10,7 @@ from aiep_mcp.git import Git
 from aiep_mcp.logs import configure_logging
 from aiep_mcp.server import build_app, build_server
 from aiep_mcp.tools import ToolService
+from aiep_mcp.tracing import configure_tracing, instrument_app
 
 
 def main() -> None:
@@ -41,7 +42,10 @@ def main() -> None:
         service, s.mcp_token_secret.get_secret_value(), s.mcp_admin_token.get_secret_value()
     )
     app = build_app(server, allowed_hosts=["mcp-gateway:*", "mcp-gateway", "localhost:*", "127.0.0.1:*"])
-    uvicorn.run(app, host=s.host, port=s.port, log_config=None)
+    served = (
+        instrument_app(app) if configure_tracing("aiep-mcp-gateway", s.otel_exporter_otlp_endpoint) else app
+    )
+    uvicorn.run(served, host=s.host, port=s.port, log_config=None)
 
 
 if __name__ == "__main__":

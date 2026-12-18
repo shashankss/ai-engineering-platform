@@ -14,7 +14,7 @@ dependencies = [
   "structlog>=24.4",
   "redis>=5.2",
   "arq>=0.26",
-  "pyjwt>=2.10",
+  "pyjwt[crypto]>=2.10",                # crypto: RS256/ES256 verification of SSO ID tokens
   "pwdlib[argon2]>=0.2",
   "sse-starlette>=2.1",
   "httpx>=0.28",
@@ -24,6 +24,10 @@ dependencies = [
   "langgraph-checkpoint-postgres>=3.0",
   "psycopg[binary,pool]>=3.2",
   "prometheus-client>=0.21",
+  "opentelemetry-sdk>=1.28",
+  "opentelemetry-exporter-otlp-proto-http>=1.28",
+  "opentelemetry-instrumentation-fastapi>=0.49b0",
+  "opentelemetry-instrumentation-httpx>=0.49b0",
 ]
 
 [project.optional-dependencies]

@@ -7,6 +7,8 @@ interface AuthState {
   token: string | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  /** Use a platform token issued by single sign-on (from the URL fragment after the provider redirect). */
+  acceptToken: (token: string) => void;
   logout: () => void;
 }
 
@@ -38,7 +40,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setToken(res.access_token);
   }, []);
 
-  const value = useMemo(() => ({ user, token, loading, login, logout }), [user, token, loading, login, logout]);
+  const acceptToken = useCallback((t: string) => {
+    auth.set(t);
+    setLoading(true);
+    setToken(t);
+  }, []);
+
+  const value = useMemo(
+    () => ({ user, token, loading, login, acceptToken, logout }),
+    [user, token, loading, login, acceptToken, logout],
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

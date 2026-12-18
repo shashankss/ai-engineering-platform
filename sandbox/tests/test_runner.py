@@ -117,6 +117,12 @@ def test_container_spec_is_locked_down(settings: SandboxSettings) -> None:
     assert spec["Labels"] == {"aiep.workspace": "ws-1", "aiep.created": "1000"}
 
 
+def test_gvisor_runtime_is_optional(settings: SandboxSettings) -> None:
+    assert "Runtime" not in container_spec(settings, "ws-1")["HostConfig"]
+    settings.sandbox_runtime = "runsc"
+    assert container_spec(settings, "ws-1")["HostConfig"]["Runtime"] == "runsc"
+
+
 @pytest.mark.parametrize("bad", ["", "../x", "UPPER", "a/b", "-lead", "x" * 65, "a b"])
 def test_workspace_ids_are_validated(bad: str) -> None:
     with pytest.raises(InvalidWorkspace):

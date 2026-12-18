@@ -74,12 +74,24 @@ def _fk(target: str, *, nullable: bool = False, ondelete: str | None = "CASCADE"
 
 class User(UUIDPKMixin, TimestampMixin, Base):
     __tablename__ = "users"
+    __table_args__ = (
+        Index(
+            "uq_users_oidc_subject",
+            "oidc_subject",
+            unique=True,
+            postgresql_where=text("oidc_subject IS NOT NULL"),
+            sqlite_where=text("oidc_subject IS NOT NULL"),
+        ),
+    )
 
     email: Mapped[str] = mapped_column(String(320), unique=True)
     display_name: Mapped[str] = mapped_column(String(200))
     role: Mapped[UserRole] = mapped_column(enum_text(UserRole), default=UserRole.MEMBER)
     password_hash: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    oidc_subject: Mapped[str | None] = mapped_column(
+        String(512)
+    )  # "<issuer>|<sub>" after the first SSO login
 
 
 class Project(UUIDPKMixin, TimestampMixin, Base):

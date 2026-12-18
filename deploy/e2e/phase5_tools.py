@@ -35,7 +35,7 @@ def inner() -> None:
 
     async def main() -> None:
         admin = {"Authorization": f"Bearer {os.environ['MCP_ADMIN_TOKEN']}"}
-        async with httpx.AsyncClient(base_url="http://localhost:8080", headers=admin, timeout=300) as h:
+        async with httpx.AsyncClient(base_url="http://127.0.0.1:8080", headers=admin, timeout=300) as h:
             r = await h.post(
                 "/admin/workspaces",
                 json={"workspace_id": ws, "repo": "octocat/Hello-World", "base_branch": "master", "branch": branch},
@@ -56,7 +56,7 @@ def inner() -> None:
             token = mint(os.environ["MCP_TOKEN_SECRET"], claims)
             http = httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}, timeout=600)
             try:
-                async with http, Client(streamable_http_client("http://localhost:8080/mcp", http_client=http)) as c:
+                async with http, Client(streamable_http_client("http://127.0.0.1:8080/mcp", http_client=http)) as c:
                     out["tools"] = sorted(t.name for t in (await c.list_tools()).tools)
 
                     async def call(name: str, args: dict) -> dict:
@@ -92,7 +92,7 @@ def outer(env_file: str) -> None:
     import httpx
 
     env = dict(re.findall(r"^([A-Z_]+)=(.*)$", open(env_file, encoding="utf-8").read(), re.M))
-    api = "http://localhost:8080/api/v1"
+    api = "http://127.0.0.1:8080/api/v1"
     with httpx.Client(timeout=30) as c:
         tok = c.post(
             f"{api}/auth/login",

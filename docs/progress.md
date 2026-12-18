@@ -378,3 +378,42 @@ Install Docker Desktop (WSL2 backend), confirm the open decisions, then start Ph
 1. ~~Owner: give the token Contents: read and write~~ Done. Checks: read is still optional (Actions fallback). Then retry project `01a28a6a-ac49-726a-8a9f-d7632f3dccf8` ("Retry from last step"), or start the stub agents with `STUB_BUGGY_FIRST=1` and run `python deploy/e2e/phase6_lifecycle.py .env`.
 2. Re-run the live agent tests (`pytest -m integration` in `agents/` with `OPENROUTER_TEST_API_KEY`).
 3. ~~Merge~~: PR #6 merged 2026-12-19, CI green (backend, agents, mcp, sandbox, frontend, compose).
+
+## 2026-12-19 — Phase 7: Production readiness
+
+**Branch:** `phase-7/production`. **Status:** built and verified. Exit criteria: **restore drill passes** ✅ (live), **3 concurrent projects complete** ✅ (live on real GitHub + test), **security checklist signed off**: waiting for the owner (`docs/operations/security-checklist.md`).
+
+### Delivered
+- **Secrets:** every service reads Docker secret files (`/run/secrets/<setting>`); empty env vars fall back to them. `deploy/secrets/init.py` generates, imports (`--from-env`) and rotates them without printing values.
+- **Production overlay** (`deploy/docker-compose.prod.yml`): HTTPS at Traefik (Let's Encrypt or the default certificate), HTTP→HTTPS, HSTS, production mode, all secrets as files, WAL archiving.
+- **Hardening:** API security headers (CSP, frame deny, no-store, COOP/CORP, HSTS behind TLS); login throttling per email and per client IP; sandboxes can run under gVisor (`SANDBOX_RUNTIME=runsc`).
+- **Dependency scanning:** CI `audit` jobs (pip-audit via OSV for every Python package, npm audit). Local run: no known vulnerabilities.
+- **Single sign-on:** OpenID Connect (code flow + PKCE, JWKS-verified ID tokens, verified email, role from a mapped claim, default viewer); local logins keep working; migration 0006.
+- **Tracing:** OpenTelemetry in api, worker, agents and gateway; trace context crosses HTTP calls.
+- **Monitoring profile:** Prometheus (scrapes the internal metrics, 8 alert rules), Tempo, Grafana (provisioned datasources and an overview dashboard).
+- **Backups:** `backup.py` (database incl. checkpoints + artifacts + manifest), `restore_drill.py` (throwaway restore with full checks), `restore.py` (guarded in-place restore).
+- **Concurrency:** `AGENT_MAX_INFLIGHT` per-agent limit; a full agent makes steps wait in line (first come, first served across projects).
+- **Ops docs:** `docs/operations/deployment.md`, `runbook.md`, `security-checklist.md`.
+
+### Bugs found by the live runs (fixed, with tests)
+- **Missed wake-up race:** an agent result recorded 6 ms before the run recorded its interrupt left a project waiting forever. Fix: row locks on the awaited task/PR, plus a recovery sweep.
+- **GitHub merge race:** `405 "Base branch was modified"` when two projects merged at once. Fix: treated as retryable.
+- **SSO:** new SSO users were briefly seen as inactive (the column default only applies at flush).
+
+### Test results
+| Check | Result |
+|---|---|
+| Backend `pytest` | **216 passed, 5 skipped**. New: hardening (throttling, headers, secret files), tracing, SSO (8, fake IdP with RS256), concurrency (3 projects at once with limit 1 complete; FIFO; missed wake-up repaired), merge race |
+| Agents / MCP / sandbox `pytest` | 87 passed (2 skipped) / 60 passed (1 skipped) / 30 passed |
+| Frontend vitest | **22 passed** (+4 SSO). eslint, tsc, build pass |
+| ruff / mypy --strict | pass |
+| Dependency audit (pip-audit OSV, npm audit) | no known vulnerabilities |
+| Live: production overlay (TLS on 8443, secrets as files) | ✅ HTTPS 200, HTTP→HTTPS redirect, HSTS/CSP headers, internal paths 418, API in production mode with secrets read from files (env empty), login + UI over HTTPS, agents discovered with file-based tokens |
+| Live: monitoring profile | ✅ Prometheus target up, 8 rules loaded (promtool OK); Tempo traces from api, worker, both agents; one trace spans worker → `POST /a2a` on the Supervisor → its model calls; Grafana healthy with the dashboard |
+| Live: **restore drill** (`restore_drill.py` on a backup of this machine's data) | ✅ **RESTORE DRILL OK**: checksums, schema 0005, 3211 rows in 21 tables, 301 checkpoints, audit trigger, 79 artifacts with matching SHA-256 |
+| Live: **three projects at once** (`phase7_concurrency.py`, scripted agents, real GitHub, `AGENT_MAX_INFLIGHT=2`) | ✅ **PHASE 7 CONCURRENCY OK**: 3/3 projects completed stages 1–17, 6/6 PRs merged on aiep-sandbox. The first attempt hit the merge race (fixed); the second exposed the wake-up race (fixed and deployed; the recovery sweep repaired the stuck project, which then completed). The in-flight sampling covered the final part of the run only (the watcher was restarted); the limit itself is covered by the unit test |
+
+### Next
+1. Owner: review and sign `docs/operations/security-checklist.md` (Phase 7 exit criterion).
+2. Owner decisions still open: single team vs multi-tenant (decision 4), production host and domain for TLS.
+3. Re-run the live free-model agent tests (stopped earlier for memory).

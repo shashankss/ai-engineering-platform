@@ -46,12 +46,18 @@ class Forbidden(AppError):
     status, title = 403, "Forbidden"
 
 
+class TooManyRequests(AppError):
+    status, title = 429, "Too Many Requests"
+
+
 def problem(status: int, title: str, detail: str | None, instance: str, **extra: Any) -> JSONResponse:
     body: dict[str, Any] = {"type": "about:blank", "title": title, "status": status, "instance": instance}
     if detail:
         body["detail"] = detail
     body.update(extra)
     headers = {"WWW-Authenticate": "Bearer"} if status == 401 else None
+    if status == 429 and "retry_after" in extra:
+        headers = {"Retry-After": str(extra["retry_after"])}
     return JSONResponse(body, status_code=status, media_type=PROBLEM_JSON, headers=headers)
 
 

@@ -33,6 +33,9 @@ volumes:
   oppgdata: {}
   workspaces: { name: aiep_workspaces }   # one sub-directory per workspace; sandboxes mount only theirs
   gitdirs: {}                              # git metadata, mounted only in the MCP gateway
+  prometheusdata: {}
+  tempodata: {}
+  grafanadata: {}
   artifacts: {}       # local artifact store until the S3-compatible store is chosen
 
 services:
@@ -192,6 +195,7 @@ services:
       SANDBOX_RUNNER_TOKEN: ${SANDBOX_RUNNER_TOKEN}
       PLATFORM_INTERNAL_URL: http://api:8000
       TOOL_AUDIT_TOKEN: ${TOOL_AUDIT_TOKEN}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     volumes: ["workspaces:/workspaces", "gitdirs:/gitdirs"]
     depends_on: [sandbox-runner]
     restart: unless-stopped
@@ -218,3 +222,44 @@ services:
     healthcheck: { disable: true }
     restart: unless-stopped
     networks: [sandbox, egress]
+
+  # ---------------------------------------------------------------- Phase 7: monitoring (profile "monitoring")
+  #   docker compose ... --profile monitoring up -d   and set OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4318 in .env
+  # Grafana: http://localhost:${GRAFANA_PORT:-3000} (admin / GRAFANA_ADMIN_PASSWORD). Bound to localhost only.
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v3.1.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=15d"]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheusdata:/prometheus
+    networks: [core]
+    restart: unless-stopped
+
+  tempo:
+    profiles: [monitoring]
+    image: grafana/tempo:2.6.1
+    command: ["-config.file=/etc/tempo.yml"]
+    user: "0"
+    volumes:
+      - ./monitoring/tempo.yml:/etc/tempo.yml:ro
+      - tempodata:/var/tempo
+    networks: [core]
+    restart: unless-stopped
+
+  grafana:
+    profiles: [monitoring]
+    image: grafana/grafana:11.4.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    depends_on: [prometheus, tempo]
+    networks: [core]
+    restart: unless-stopped

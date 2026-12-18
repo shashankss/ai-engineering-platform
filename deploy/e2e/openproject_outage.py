@@ -5,7 +5,7 @@
 import re, subprocess, sys, time
 import httpx
 env = dict(re.findall(r"^([A-Z_]+)=(.*)$", open(sys.argv[1], encoding="utf-8").read(), re.M))
-P, OP = "http://localhost:8080/api/v1", "http://localhost:8081/api/v3"
+P, OP = "http://127.0.0.1:8080/api/v1", "http://localhost:8081/api/v3"
 C = ["docker", "compose", "-f", "deploy/docker-compose.yml", "--env-file", ".env"]
 opauth = ("apikey", env["OPENPROJECT_API_KEY"])
 c = httpx.Client(timeout=20)

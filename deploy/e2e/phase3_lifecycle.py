@@ -16,7 +16,7 @@ import httpx
 
 env = dict(re.findall(r"^([A-Z_]+)=(.*)$", open(sys.argv[1], encoding="utf-8").read(), re.M))
 RESTART = "--restart-worker" in sys.argv
-P = "http://localhost:8080/api/v1"
+P = "http://127.0.0.1:8080/api/v1"
 OP = "http://localhost:8081/api/v3"
 opauth = ("apikey", env["OPENPROJECT_API_KEY"])
 COMPOSE = ["docker", "compose", "-f", "deploy/docker-compose.yml", "--env-file", sys.argv[1]]

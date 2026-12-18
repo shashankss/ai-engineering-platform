@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: aiep
+    folder: AIEP
+    type: file
+    options: { path: /var/lib/grafana/dashboards }

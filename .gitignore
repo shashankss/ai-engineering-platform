@@ -1,6 +1,6 @@
 .env
 *.pem
-secrets/
+/secrets/
 __pycache__/
 *.py[cod]
 .venv/
@@ -19,3 +19,4 @@ build/
 .vscode/
 *.egg-info/
 .artifacts/
+/backups/

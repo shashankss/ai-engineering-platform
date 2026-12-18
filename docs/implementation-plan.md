@@ -62,6 +62,7 @@ _Status (2026-12-18): built on `phase-6/qa-governance`; OpenTelemetry tracing mo
 - **Exit:** the full lifecycle (stages 1–17) runs on a small sample requirement with human approvals.
 
 ## Phase 7 — Production readiness
+_Status (2026-12-19): built on `phase-7/production`; restore drill and 3 concurrent projects verified live; security checklist awaits the owner's sign-off. See docs/progress.md._
 - Secret management (Docker secrets / Vault option), TLS, OIDC SSO, security headers, dependency scanning, gVisor option for sandboxes.
 - Backup/restore (pg_dump + WAL archiving, MinIO replication), tested restore runbook.
 - Multi-project concurrency test (N parallel projects, per-agent concurrency limits, fair queueing).

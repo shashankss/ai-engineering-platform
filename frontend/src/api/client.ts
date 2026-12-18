@@ -43,6 +43,7 @@ export const api = {
       method: "POST", body: JSON.stringify({ email, password }),
     }),
   me: () => request<User>("/auth/me"),
+  ssoConfig: () => request<{ enabled: boolean; provider: string }>("/auth/oidc/config"),
   listProjects: (params: { cursor?: string; status?: string } = {}) => {
     const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
     return request<Page<Project>>(`/projects?${q}`);

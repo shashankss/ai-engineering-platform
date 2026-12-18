@@ -1,0 +1,147 @@
+# Production overlay (Phase 7): TLS at Traefik, secrets as Docker secrets (files), hardened defaults.
+#
+#   python deploy/secrets/init.py            # creates secrets/* once (random values; --from-env copies .env)
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.prod.yml --env-file .env up -d
+#
+# In production .env holds no secret values: every secret below is read from /run/secrets/<name> by the
+# services (pydantic-settings `secrets_dir`). The overlay blanks the corresponding variables, and empty
+# variables are ignored, so a stale value in .env can't shadow the secret file.
+name: aiep
+
+x-backend-secrets: &backend-secrets
+  secrets:
+    - database_url
+    - jwt_secret
+    - bootstrap_admin_password
+    - service_tokens
+    - agent_a2a_token
+    - openproject_api_key
+    - openproject_webhook_secret
+    - github_token
+    - github_webhook_secret
+    - mcp_token_secret
+    - mcp_admin_token
+    - tool_audit_token
+    - oidc_client_secret
+  environment:
+    DATABASE_URL: ""
+    JWT_SECRET: ""
+    BOOTSTRAP_ADMIN_PASSWORD: ""
+    SERVICE_TOKENS: ""
+    AGENT_A2A_TOKEN: ""
+    OPENPROJECT_API_KEY: ""
+    OPENPROJECT_WEBHOOK_SECRET: ""
+    GITHUB_TOKEN: ""
+    GITHUB_WEBHOOK_SECRET: ""
+    MCP_TOKEN_SECRET: ""
+    MCP_ADMIN_TOKEN: ""
+    TOOL_AUDIT_TOKEN: ""
+    OPENROUTER_API_KEY: ""
+    OIDC_CLIENT_SECRET: ""
+    ENVIRONMENT: production
+    HSTS_ENABLED: "true"
+    PUBLIC_BASE_URL: https://${PUBLIC_HOST:-localhost}
+
+x-agent-secrets: &agent-secrets
+  secrets: [agent_a2a_token, openrouter_api_key]
+  environment:
+    AGENT_A2A_TOKEN: ""
+    OPENROUTER_API_KEY: ""
+    ENVIRONMENT: production
+
+secrets:
+  database_url: { file: ../secrets/database_url }
+  postgres_password: { file: ../secrets/postgres_password }
+  jwt_secret: { file: ../secrets/jwt_secret }
+  bootstrap_admin_password: { file: ../secrets/bootstrap_admin_password }
+  service_tokens: { file: ../secrets/service_tokens }
+  agent_a2a_token: { file: ../secrets/agent_a2a_token }
+  openrouter_api_key: { file: ../secrets/openrouter_api_key }
+  openproject_api_key: { file: ../secrets/openproject_api_key }
+  openproject_webhook_secret: { file: ../secrets/openproject_webhook_secret }
+  github_token: { file: ../secrets/github_token }
+  github_webhook_secret: { file: ../secrets/github_webhook_secret }
+  mcp_token_secret: { file: ../secrets/mcp_token_secret }
+  mcp_admin_token: { file: ../secrets/mcp_admin_token }
+  sandbox_runner_token: { file: ../secrets/sandbox_runner_token }
+  tool_audit_token: { file: ../secrets/tool_audit_token }
+  oidc_client_secret: { file: ../secrets/oidc_client_secret }
+
+volumes:
+  letsencrypt: {}
+  walarchive: {}
+
+services:
+  traefik:
+    command:
+      - --providers.file.filename=/etc/traefik/dynamic.yml
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.http.tls=true
+      - --certificatesresolvers.le.acme.email=${ACME_EMAIL:-}
+      - --certificatesresolvers.le.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
+      - --ping=true
+      - --log.format=json
+      - --accesslog=true
+      - --accesslog.format=json
+    ports: ["${HTTP_PORT:-80}:80", "${HTTPS_PORT:-443}:443"]
+    volumes:
+      - ./traefik/dynamic.prod.yml:/etc/traefik/dynamic.yml:ro
+      - letsencrypt:/letsencrypt
+
+  postgres:
+    secrets: [postgres_password]
+    environment:
+      POSTGRES_PASSWORD: ""
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    # Point-in-time recovery: every completed WAL segment is copied to the walarchive volume (ship it
+    # off-host with your backups). Base backups: deploy/backup/backup.py (logical) or pg_basebackup.
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=test ! -f /walarchive/%f && cp %p /walarchive/%f
+      - -c
+      - archive_timeout=300
+    volumes: ["pgdata:/var/lib/postgresql/data", "walarchive:/walarchive"]
+
+  migrate: *backend-secrets
+  api: *backend-secrets
+  worker: *backend-secrets
+
+  supervisor-agent:
+    <<: *agent-secrets
+    environment:
+      AGENT_PUBLIC_URL: http://supervisor-agent:8080
+      AGENT_A2A_TOKEN: ""
+      OPENROUTER_API_KEY: ""
+      ENVIRONMENT: production
+
+  engineering-agent:
+    <<: *agent-secrets
+    environment:
+      AGENT_PUBLIC_URL: http://engineering-agent:8080
+      AGENT_A2A_TOKEN: ""
+      OPENROUTER_API_KEY: ""
+      ENVIRONMENT: production
+
+  mcp-gateway:
+    secrets: [mcp_token_secret, mcp_admin_token, github_token, sandbox_runner_token, tool_audit_token]
+    environment:
+      MCP_TOKEN_SECRET: ""
+      MCP_ADMIN_TOKEN: ""
+      GITHUB_TOKEN: ""
+      SANDBOX_RUNNER_TOKEN: ""
+      TOOL_AUDIT_TOKEN: ""
+
+  sandbox-runner:
+    secrets: [sandbox_runner_token]
+    environment:
+      SANDBOX_RUNNER_TOKEN: ""
+      SANDBOX_RUNTIME: ${SANDBOX_RUNTIME:-}   # "runsc" with gVisor installed on the host

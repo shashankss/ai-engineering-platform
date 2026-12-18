@@ -47,10 +47,13 @@ class GitHubClient:
                 msg = str(resp.json().get("message", ""))[:300]
             except ValueError:
                 msg = resp.text[:300]
+            # "Base branch was modified" (405): another PR merged a moment ago and GitHub is still recomputing
+            # mergeability; a short retry succeeds. A real conflict says something else and is not retried.
+            racing = resp.status_code == 405 and "base branch was modified" in msg.lower()
             raise GitHubError(
                 f"GitHub {resp.status_code}: {msg}",
                 status=resp.status_code,
-                retryable=resp.status_code in RETRYABLE,
+                retryable=resp.status_code in RETRYABLE or racing,
             )
         return resp.json() if resp.content else None
 
