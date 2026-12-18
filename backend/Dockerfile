@@ -5,14 +5,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_
 WORKDIR /app
 
 FROM base AS deps
+# `contracts` is an extra build context (../contracts): the wire contracts shared with the agents.
+COPY --from=contracts . /tmp/contracts
 COPY pyproject.toml ./
 # Install only the dependencies. Installing the project itself would put a stub `app` package in
 # site-packages that shadows /app/app for console scripts such as `alembic` and `arq`.
-RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml','rb'))['project']['dependencies']))" > /tmp/req.txt \
-    && pip install --prefix=/install -r /tmp/req.txt
+RUN python -c "import tomllib; print('\n'.join(d for d in tomllib.load(open('pyproject.toml','rb'))['project']['dependencies'] if not d.startswith('aiep-contracts')))" > /tmp/req.txt \
+    && pip install --prefix=/install /tmp/contracts -r /tmp/req.txt
 
 FROM base AS runtime
-RUN groupadd --system app && useradd --system --gid app --home /app app
+RUN groupadd --system app && useradd --system --gid app --home /app app \
+    && mkdir -p /data/artifacts && chown app:app /data/artifacts
 COPY --from=deps /install /usr/local
 COPY --chown=app:app app ./app
 COPY --chown=app:app alembic ./alembic

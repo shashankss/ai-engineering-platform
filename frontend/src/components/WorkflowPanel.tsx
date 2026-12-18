@@ -1,0 +1,65 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { api } from "../api/client";
+import { Badge } from "./Badge";
+
+const STAGES: { node: string; label: string }[] = [
+  { node: "intake", label: "Intake" },
+  { node: "analyze", label: "Analysis" },
+  { node: "srs", label: "SRS" },
+  { node: "srs_approval", label: "SRS approval" },
+  { node: "op_project", label: "OpenProject" },
+  { node: "plan", label: "Plan" },
+  { node: "done", label: "Planned" },
+];
+
+/** Lifecycle workflow status: stage progress, what it waits for, errors and retry. */
+export function WorkflowPanel({ projectId }: { projectId: string }) {
+  const qc = useQueryClient();
+  const wf = useQuery({
+    queryKey: ["project", projectId, "workflow"],
+    queryFn: () => api.workflow(projectId),
+    refetchInterval: (q) => (q.state.data && ["queued", "running"].includes(q.state.data.status) ? 3000 : false),
+  });
+  const retry = useMutation({
+    mutationFn: () => api.retryWorkflow(projectId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["project", projectId] }),
+  });
+  const run = wf.data;
+  if (wf.isLoading) return null;
+  if (!run) {
+    return (
+      <section className="card">
+        <div className="page-head">
+          <h2>Lifecycle workflow</h2>
+          <button onClick={() => retry.mutate()} disabled={retry.isPending}>Start workflow</button>
+        </div>
+        <p className="muted">Not started.</p>
+      </section>
+    );
+  }
+  const current = run.status === "completed" ? STAGES.length - 1 : STAGES.findIndex((s) => s.node === run.current_node);
+  return (
+    <section className="card" aria-label="Lifecycle workflow">
+      <div className="page-head">
+        <h2>Lifecycle workflow <Badge value={run.status} /> {run.outcome && <small className="muted">{run.outcome.replace(/_/g, " ")}</small>}</h2>
+        {run.status === "failed" && (
+          <button onClick={() => retry.mutate()} disabled={retry.isPending}>Retry from last step</button>
+        )}
+      </div>
+      <ol className="stages">
+        {STAGES.map((s, i) => (
+          <li key={s.node} className={i < current || run.status === "completed" ? "done" : i === current ? `now ${run.status}` : ""}>
+            {s.label}
+          </li>
+        ))}
+      </ol>
+      {run.status === "interrupted" && run.pending_interrupt?.approval_id && (
+        <p>Waiting for a human decision: <Link to={`/approvals?id=${run.pending_interrupt.approval_id}`}>review the {run.pending_interrupt.type?.toUpperCase()} approval</Link></p>
+      )}
+      {run.status === "failed" && run.error && <p className="error">{run.error}</p>}
+      {retry.error && <p className="error">{(retry.error as Error).message}</p>}
+      <small className="muted">attempts {run.attempts}{run.finished_at && ` · finished ${new Date(run.finished_at).toLocaleString()}`}</small>
+    </section>
+  );
+}

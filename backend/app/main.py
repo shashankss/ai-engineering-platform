@@ -16,6 +16,8 @@ from app.core.config import Settings, get_settings
 from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging, get_logger
 from app.events.bus import EventBus, RedisStreamBus
+from app.integrations.storage.local import LocalArtifactStore
+from app.integrations.storage.port import ArtifactStore
 from app.persistence.db import Database
 from app.services.users import ensure_bootstrap_admin
 
@@ -28,6 +30,7 @@ def create_app(
     db: Database | None = None,
     redis: Redis | None = None,
     bus: EventBus | None = None,
+    artifacts: ArtifactStore | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     settings.validate_for_runtime()
@@ -44,6 +47,7 @@ def create_app(
             app.state.redis, settings.events_stream, settings.events_stream_maxlen
         )
         app.state.sse_block_ms = 15000
+        app.state.artifacts = artifacts or LocalArtifactStore(settings.artifacts_dir)
         try:
             async with app.state.db.sessionmaker() as session:
                 await ensure_bootstrap_admin(session, settings)

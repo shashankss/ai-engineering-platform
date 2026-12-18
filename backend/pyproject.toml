@@ -19,6 +19,10 @@ dependencies = [
   "sse-starlette>=2.1",
   "httpx>=0.28",
   "email-validator>=2.2",
+  "aiep-contracts",                    # ../contracts (installed first: pip install -e ../contracts)
+  "langgraph>=1.0",
+  "langgraph-checkpoint-postgres>=3.0",
+  "psycopg[binary,pool]>=3.2",
 ]
 
 [project.optional-dependencies]
@@ -64,6 +68,7 @@ python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
 exclude = ["alembic/"]
+mypy_path = "../contracts"
 
 [[tool.mypy.overrides]]
 module = ["arq.*", "sse_starlette.*", "fakeredis.*"]

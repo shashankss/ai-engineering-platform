@@ -57,3 +57,61 @@ export interface EventEnvelope {
 }
 
 export interface Problem { type: string; title: string; status: number; detail?: string; errors?: unknown[] }
+
+// ---------------------------------------------------------------- Phase 3: workflow, approvals, agents, artifacts
+export type WorkflowStatus = "queued" | "running" | "interrupted" | "completed" | "failed" | "cancelled";
+export interface WorkflowRun {
+  id: string; project_id: string; graph_name: string; status: WorkflowStatus; current_node: string | null;
+  pending_interrupt: { kind?: string; approval_id?: string; type?: string } | null; outcome: string | null;
+  error: string | null; attempts: number; started_at: string | null; finished_at: string | null;
+  created_at: string; updated_at: string;
+}
+
+export type ApprovalStatus = "pending" | "approved" | "changes_requested" | "rejected" | "expired" | "cancelled";
+export type ApprovalDecision = "approve" | "request_changes" | "reject";
+export interface Approval {
+  id: string; project_id: string; project_name: string | null; workflow_run_id: string | null; type: string;
+  status: ApprovalStatus; requested_by: string; decided_by: string | null; decision_comment: string | null;
+  context: Record<string, unknown> & { srs_artifact_id?: string; revision?: number; title?: string; summary?: string; revisions_left?: number };
+  due_at: string | null; decided_at: string | null; created_at: string;
+}
+
+export interface Agent {
+  id: string; name: string; role: string; card_url: string; default_model: string | null; enabled: boolean;
+  last_seen_at: string | null; skills: string[]; description: string | null; version: string | null;
+  active_executions: number; failed_last_24h: number;
+}
+
+export type ExecutionStatus = "queued" | "running" | "waiting" | "succeeded" | "failed" | "cancelled";
+export interface Execution {
+  id: string; project_id: string; task_id: string | null; agent_id: string; agent_name: string | null; skill: string;
+  workflow_node: string | null; status: ExecutionStatus; attempt: number; model: string | null;
+  prompt_tokens: number; completion_tokens: number; cost_usd: string; started_at: string | null;
+  finished_at: string | null; error_class: string | null; error_message: string | null; created_at: string;
+}
+export interface LLMCall {
+  id: string; model: string; provider: string | null; prompt_tokens: number; completion_tokens: number;
+  cost_usd: string | null; latency_ms: number | null; status: string; created_at: string;
+}
+export interface A2AMessageRef { message_id: string; direction: string; role: string; parts_summary: Record<string, unknown>; created_at: string }
+export interface A2ATaskRef { id: string; remote_task_id: string; agent_url: string; state: string; last_event_at: string | null; messages: A2AMessageRef[] }
+export interface ExecutionDetail extends Execution { llm_calls: LLMCall[]; a2a_tasks: A2ATaskRef[] }
+
+export type ArtifactKind = "analysis" | "srs" | "plan" | "architecture" | "schema" | "api_spec" | "test_report" | "log" | "llm_trace" | "deploy_doc";
+export interface Artifact {
+  id: string; project_id: string; kind: ArtifactKind; name: string; version: number; sha256: string;
+  size_bytes: number; content_type: string; created_at: string;
+}
+
+export interface SrsRequirement { id: string; statement: string; priority: string; rationale?: string | null }
+export interface AcceptanceCriterion { id: string; given: string; when: string; then: string; requirement_ids: string[] }
+export interface Srs {
+  title: string; summary: string; scope?: string; functional_requirements: SrsRequirement[];
+  non_functional_requirements: SrsRequirement[]; acceptance_criteria: AcceptanceCriterion[];
+  assumptions: string[]; out_of_scope?: string[]; open_questions: string[];
+}
+export interface PlanItem {
+  ref: string; title: string; description?: string; priority?: string; skill?: string; estimate_hours?: number | null;
+  depends_on?: string[]; acceptance_criteria?: string[]; stories?: PlanItem[]; tasks?: PlanItem[];
+}
+export interface WorkPlan { summary?: string; epics: PlanItem[] }

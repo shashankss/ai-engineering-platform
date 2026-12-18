@@ -2,7 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { Badge } from "../components/Badge";
+import { ProjectDocuments } from "../components/ProjectDocuments";
 import { TaskBoard } from "../components/TaskBoard";
+import { WorkflowPanel } from "../components/WorkflowPanel";
 import { useLiveEvents } from "../hooks/useLiveEvents";
 
 export function ProjectPage() {
@@ -33,6 +35,8 @@ export function ProjectPage() {
         <h2>Requirement {p.latest_requirement && <small>rev {p.latest_requirement.revision} · {p.latest_requirement.status}</small>}</h2>
         <pre className="requirement">{p.latest_requirement?.raw_text ?? "—"}</pre>
       </section>
+      <WorkflowPanel projectId={id} />
+      <ProjectDocuments projectId={id} />
       <section className="card">
         <div className="page-head">
           <h2>Epics and tasks</h2>

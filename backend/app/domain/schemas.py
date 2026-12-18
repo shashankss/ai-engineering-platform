@@ -5,12 +5,19 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, StringConstraints
 
 from app.domain.enums import (
+    A2ATaskState,
+    AgentRole,
+    ApprovalDecision,
+    ApprovalStatus,
+    ApprovalType,
+    ArtifactKind,
     DependencyRelation,
+    ExecutionStatus,
     Priority,
     ProjectHealth,
     ProjectStatus,
@@ -18,6 +25,7 @@ from app.domain.enums import (
     TaskKind,
     TaskStatus,
     UserRole,
+    WorkflowStatus,
 )
 
 # Money is always serialised as a 2-dp string (no float rounding, stable across DB/in-memory values).
@@ -197,3 +205,130 @@ class TaskBoard(BaseModel):
     tasks: list[TaskOut]
     dependencies: list[DependencyOut]
     openproject_url: str | None
+
+
+# ---------------------------------------------------------------- workflow, approvals, agents, artifacts
+
+
+class WorkflowRunOut(ORM):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    graph_name: str
+    status: WorkflowStatus
+    current_node: str | None
+    pending_interrupt: dict[str, Any] | None
+    outcome: str | None
+    error: str | None
+    attempts: int
+    started_at: datetime | None
+    finished_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ApprovalOut(ORM):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    workflow_run_id: uuid.UUID | None
+    type: ApprovalType
+    status: ApprovalStatus
+    requested_by: str
+    decided_by: uuid.UUID | None
+    decision_comment: str | None
+    context: dict[str, Any]
+    due_at: datetime | None
+    decided_at: datetime | None
+    created_at: datetime
+
+
+class ApprovalWithProject(ApprovalOut):
+    project_name: str | None = None
+
+
+class ApprovalDecisionIn(BaseModel):
+    decision: ApprovalDecision
+    comment: Annotated[str, StringConstraints(max_length=10_000)] | None = None
+
+
+class AgentOut(ORM):
+    id: uuid.UUID
+    name: str
+    role: AgentRole
+    card_url: str
+    default_model: str | None
+    enabled: bool
+    last_seen_at: datetime | None
+    skills: list[str] = []
+    description: str | None = None
+    version: str | None = None
+    active_executions: int = 0
+    failed_last_24h: int = 0
+
+
+class ExecutionOut(ORM):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    task_id: uuid.UUID | None
+    agent_id: uuid.UUID
+    agent_name: str | None = None
+    skill: str
+    workflow_node: str | None
+    status: ExecutionStatus
+    attempt: int
+    model: str | None
+    prompt_tokens: int
+    completion_tokens: int
+    cost_usd: Money
+    started_at: datetime | None
+    finished_at: datetime | None
+    error_class: str | None
+    error_message: str | None
+    created_at: datetime
+
+
+class LLMCallOut(ORM):
+    id: uuid.UUID
+    model: str
+    provider: str | None
+    generation_id: str | None
+    prompt_tokens: int
+    completion_tokens: int
+    cost_usd: Money | None
+    latency_ms: int | None
+    status: str
+    created_at: datetime
+
+
+class A2AMessageOut(ORM):
+    message_id: str
+    direction: str
+    role: str
+    parts_summary: dict[str, Any]
+    created_at: datetime
+
+
+class A2ATaskOut(ORM):
+    id: uuid.UUID
+    remote_task_id: str
+    context_id: str | None
+    agent_url: str
+    state: A2ATaskState
+    last_event_at: datetime | None
+    messages: list[A2AMessageOut] = []
+
+
+class ExecutionDetail(ExecutionOut):
+    llm_calls: list[LLMCallOut]
+    a2a_tasks: list[A2ATaskOut]
+
+
+class ArtifactOut(ORM):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    kind: ArtifactKind
+    name: str
+    version: int
+    sha256: str
+    size_bytes: int
+    content_type: str
+    created_at: datetime

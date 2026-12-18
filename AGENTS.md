@@ -17,9 +17,10 @@ backend/            FastAPI app, domain, persistence, integrations, workflows (L
   app/workflows/    LangGraph graphs, nodes, interrupts
   app/workers/      arq job entrypoints
   app/events/       Event envelope, schemas, outbox, relay
-agents/common/      BaseAgent, A2A server wrapper, Agent Card helpers
-agents/supervisor/  OpenAI Supervisor (prompts/ versioned)
-agents/engineering/ Claude Engineering Agent (MCP client)
+contracts/          aiep_contracts: shared wire contracts (A2A subset, skill payloads, SRS/WorkPlan). Pure Pydantic
+agents/aiep_agents/common/      BaseAgent, A2A server wrapper, Agent Card, LLM gateway (OpenRouter), metering, prompts
+agents/aiep_agents/supervisor/  Supervisor agent (prompts/<skill>/<version>.md, golden-file tested)
+agents/aiep_agents/engineering/ Engineering Agent (MCP client), Phase 4
 mcp/                Scoped MCP tool servers (fs, terminal, github) + policy gate
 sandbox/            Sandbox runner image + API
 frontend/           React + TS + Vite command center
@@ -32,7 +33,7 @@ tests/e2e/          Cross-service tests
 - `api` → `services` → (`domain`, `persistence`, `integrations` **ports**). Adapters are wired in only at startup.
 - `domain` imports nothing from the framework or I/O.
 - Workflows call services and ports, never HTTP clients directly.
-- Agents never import `backend` internals. They talk to the platform over A2A and HTTP only.
+- Agents never import `backend` internals. They talk to the platform over A2A and HTTP only. Shared types live in `contracts/`.
 - API request handlers never run LLM calls or other long work. They enqueue jobs.
 
 ## Coding standards
@@ -64,6 +65,9 @@ tests/e2e/          Cross-service tests
 
 ## Common commands
 - Backend: `cd backend && .venv/Scripts/python -m pytest -q -rs`, `ruff check . && ruff format --check .`, `mypy app`
+- Agents: `cd agents && .venv/Scripts/python -m pytest -q -rs`, `ruff check . ../contracts`, `mypy aiep_agents ../contracts/aiep_contracts tests`
+- Setup (each venv): `pip install -e ../contracts -e ".[dev]"`. Windows with Smart App Control: see decisions.md
+- Prompt changed on purpose: `UPDATE_GOLDEN=1 pytest -k golden` and review the diff
 - New migration: edit models, then `alembic revision --autogenerate -m "..."`, review it, and run `alembic check`
 - Frontend: `cd frontend && npm test && npm run lint && npm run typecheck`
 - Stack: `make up`, `make smoke`, `make down`
