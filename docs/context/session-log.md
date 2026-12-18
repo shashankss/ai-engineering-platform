@@ -141,3 +141,18 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
 3. ~~Open a PR for `phase-5/github`~~ Done: PR #5 merged into `main` (CI green on all six jobs); branch deleted.
 4. Phase 6 (QA, governance, observability): rework loop on CI failure (tasks are left `blocked` today), Supervisor `code.review`, remaining approval types, OpenTelemetry/Prometheus.
 5. New machine: also create venvs for `mcp/` and `sandbox/` (`py -m venv .venv` + `pip install -e ../contracts -e ".[dev]"`; sandbox needs no contracts).
+
+## Session 2, continued — 2026-12-19: Phase 5 merged, Phase 6 built
+- PR #5 merged; Phase 6 built on `phase-6/qa-governance` (see progress.md → Phase 6).
+- The owner added `OPENROUTER_API_KEY` and `GITHUB_TOKEN` to `.env` (values never printed). The first live runs found three real problems, all fixed in code:
+  - a work plan cut off at the model's output limit;
+  - fine-grained token permissions not detected by the repo `permissions` field;
+  - MCP errors hidden inside an `ExceptionGroup`.
+- **Blocking:** the token lacks **Contents: write** (push refused, 403) and **Checks: read** (worked around via Actions).
+- The real agent containers are running again (the stubs are stopped).
+
+### Where to pick up next
+1. **Owner:** edit the fine-grained token: Contents **read and write**, Checks read. Then retry project `01a28a6a-…` or run `deploy/e2e/phase6_lifecycle.py` with the stub agents (`STUB_BUGGY_FIRST=1`, see `stub_agents.py`).
+2. Re-run the agents' live OpenRouter tests (the last run was stopped for low memory).
+3. Open a PR for `phase-6/qa-governance` when the owner asks.
+4. Phase 7: production readiness, including OpenTelemetry tracing.

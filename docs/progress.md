@@ -332,3 +332,45 @@ Install Docker Desktop (WSL2 backend), confirm the open decisions, then start Ph
 2. Owner: the OpenRouter key for the real-model runs.
 3. ~~Merge~~: PR #5 merged 2026-12-18, CI green (backend, agents, mcp, sandbox, frontend, compose).
 4. Phase 6 (QA, governance, observability) can start: rework loop on CI failure, Supervisor code review, the remaining approval types.
+
+## 2026-12-19 — Phase 6: QA, governance, observability
+
+**Branch:** `phase-6/qa-governance`. **Status:** built and unit/integration tested; stages 1–17 run end to end against fakes with human approvals. **Live on real GitHub: blocked at the first push**: the owner's fine-grained token has no **Contents: write** ("Write access to repository not granted", 403). OpenTelemetry tracing moved to Phase 7.
+
+### Delivered
+- **Stages 12–14 (QA, rework):**
+  - CI success passes; with no CI result, sandbox test evidence decides.
+  - A failure creates a bug task under the task (synced to OpenProject as a Bug, closed on merge), then a `code.fix` round on the same PR (new commit).
+  - After `REWORK_MAX_ATTEMPTS`, an `intervention` approval decides: try again, give directions, or stop.
+- **Stage 15 (review and merge):**
+  - Supervisor `code.review` reads the PR diff as data; it has no repo access. Its change requests loop back to `code.fix` at most twice.
+  - High/critical security findings require a `security` approval (admin), then a human `code_review` approval.
+  - The platform squash-merges, pinned to the approved head SHA. A merge conflict escalates to a person.
+  - Stories and epics roll up to done.
+- **Stages 16–17 (release and close):**
+  - Supervisor `deliverable.validate` checks SRS coverage and writes release notes.
+  - Then a `release` approval and a `deployment` approval (admin).
+  - The run ends with a deployment document artifact and the project `completed`; nothing is deployed automatically.
+- **Governance:** minimum role per approval type, `APPROVAL_TTL_HOURS` expiry (the run resumes with `expired`), Slack-compatible notifications from the audit log.
+- **Observability:**
+  - `/api/v1/metrics`: Prometheus format, platform metrics from PostgreSQL plus HTTP metrics; blocked at Traefik.
+  - `/analytics/costs` and `/analytics/delivery`; Analytics page.
+  - Development page with PRs across projects (`/pull-requests`).
+- **UI:** the Approval Center shows the PR, CI, Supervisor findings and acceptance coverage, escalation reasons and the deliverable report; admin-only types are gated; the workflow panel shows stages 12–17.
+
+### Test results
+| Check | Result |
+|---|---|
+| Backend `pytest` | **~195 passed, 5 skipped**. New: `test_quality.py` (19): full lifecycle stages 1–17 with human approvals **and an audit-completeness check**, CI failure → bug → fix, rework limit → intervention, review loops (bounded), security approval needs an admin, human request changes, reject, merge conflict → escalate → retry, no auto-merge, release paths, deployment needs an admin, approval expiry, agents can't decide, halt + retry, metrics, analytics, notifications. Adapter tests for the permission probe and the Actions CI fallback |
+| Agents `pytest` | **87 passed** (unit): code.fix, code.review (diff budget), deliverable.validate, golden prompts, truncation retry, MCP error unwrapping |
+| Frontend vitest | **18 passed**; eslint, tsc, build pass |
+| ruff / mypy --strict | pass |
+| Live (stack): smoke OK; `/api/v1/metrics` 418 from outside, served inside with PostgreSQL data; analytics on real data; agents advertise the new skills; new worker jobs running | ✅ |
+| Live: real free models (owner's OpenRouter key): smoke project ran `requirements.analyze` + `srs.generate` on `z-ai/glm-5.3:free` and waits for SRS approval | ✅ |
+| Live: agents OpenRouter integration tests | 1 passed, 1 failed: **WorkPlan cut off at the output limit**; fixed (retry with a doubled budget, larger SRS/plan budgets). The re-run was stopped by the machine running low on memory, so **not re-verified yet** |
+| Live: `tests/integration/test_github_live.py` with the owner's PAT | found the token lacked repository access (fixed by the owner except **Checks: read**); linking now probes real token access; CI falls back to the Actions API |
+| Live: `deploy/e2e/phase6_lifecycle.py` (scripted agents, real GitHub, deliberate bug) | SRS → architecture → workspace → implement → tests ✅, **failed at the push: token lacks Contents: write**. The failure showed as "ExceptionGroup: agent error"; fixed so the real cause is reported |
+
+### Next
+1. Owner: give the token **Contents: read and write** (and Checks: read). Then retry project `01a28a6a-ac49-726a-8a9f-d7632f3dccf8` ("Retry from last step"), or start the stub agents with `STUB_BUGGY_FIRST=1` and run `python deploy/e2e/phase6_lifecycle.py .env`.
+2. Re-run the live agent tests (`pytest -m integration` in `agents/` with `OPENROUTER_TEST_API_KEY`).
