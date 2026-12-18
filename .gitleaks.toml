@@ -1,0 +1,12 @@
+# Secret scanning (gitleaks) for CI and local runs:
+#   docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 git /repo --config /repo/.gitleaks.toml --redact
+# Default rules, plus an allowlist of exact test placeholders (values, not files: a real secret in a test file is
+# still caught). Add a value here only after checking it is a placeholder.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known test placeholders"
+regexes = [
+  '''wrong-secret-0123456789''',
+]
