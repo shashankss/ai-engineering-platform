@@ -169,3 +169,15 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
 1. **Owner:** sign `docs/operations/security-checklist.md`; decide single team vs multi-tenant; choose the production host/domain.
 2. ~~Open a PR for `phase-7/production`~~ Done: PR #7 merged into `main` (CI green on all 11 jobs; the first run caught a missing `pyjwt[crypto]` dependency, fixed); branch deleted.
 3. ~~Re-run the live free-model agent tests~~ Done: 2 passed after the empty-answer fix (branch `fix/llm-output-limit`).
+
+## Session 2, wrap-up — 2026-12-19
+- PR #7 (Phase 7) and PR #8 (`fix/llm-output-limit`) merged into `main`; all phase and fix branches deleted. `main` is the only branch.
+- Live free-model agent tests: **2 passed** on real OpenRouter free models after the empty-answer fix (details: progress.md → Phase 7).
+- `shashankss/aiep-sandbox`: PR #3 (left over from the mixed real/scripted agent run) closed without merging and its branch deleted. PRs #1, #2, #4, #5 were merged by the platform's own live checks.
+- Running on this machine: the dev stack with the real agents; tracing on (`OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4318`) and the monitoring profile (Prometheus, Tempo, Grafana on 127.0.0.1:3000). Use `http://127.0.0.1:8080`: a WSL process holds `[::1]:8080`.
+
+### Where to pick up next
+1. **Owner:** review and sign `docs/operations/security-checklist.md` (the last Phase 7 exit criterion).
+2. **Owner decisions:** single team vs multi-tenant (decisions.md → Pending 4); the production host and domain for TLS (`PUBLIC_HOST`, `ACME_EMAIL`).
+3. Optional: add **Checks: read** to the GitHub token (CI is read from the Actions API without it).
+4. On a new machine: venvs for `backend/`, `agents/`, `mcp/`, `sandbox/` (`pip install -e ../contracts -e ".[dev]"`; sandbox without contracts); `secrets/` only for the production overlay (`python deploy/secrets/init.py`).
