@@ -66,6 +66,7 @@ secrets:
 
 volumes:
   letsencrypt: {}
+  walarchive: {}
 
 services:
   traefik:
@@ -93,6 +94,19 @@ services:
     environment:
       POSTGRES_PASSWORD: ""
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    # Point-in-time recovery: every completed WAL segment is copied to the walarchive volume (ship it
+    # off-host with your backups). Base backups: deploy/backup/backup.py (logical) or pg_basebackup.
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=test ! -f /walarchive/%f && cp %p /walarchive/%f
+      - -c
+      - archive_timeout=300
+    volumes: ["pgdata:/var/lib/postgresql/data", "walarchive:/walarchive"]
 
   migrate: *backend-secrets
   api: *backend-secrets
