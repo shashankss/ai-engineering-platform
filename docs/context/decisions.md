@@ -20,7 +20,7 @@ Format: date, decision, why. Add new entries at the bottom of each section.
 | 2026-12-18 | Containers use Python 3.12. Local dev works on 3.14 | Library wheel availability |
 | 2026-12-18 | Local tests: SQLite + fakeredis. Real PostgreSQL tests behind `TEST_POSTGRES_URL` and run in CI | No Docker/PG on the office machine. Auto mode blocked downloading PG binaries |
 | 2026-12-18 | Git workflow: one branch per phase (`phase-N/<name>`), PR into `main` | Reviewable milestones |
-| 2026-12-18 | Commit author: `shashankss.sonawane` (repo-local config) | Owner's choice |
+| 2026-12-18 | Commit author: `shashankss.sonawane <shashankss@users.noreply.github.com>` (repo-local config) | Public repo: keep the personal email out of history |
 
 ## Pending (need the owner's answer)
 

@@ -20,7 +20,7 @@ Open questions raised (still open, see `decisions.md` → "Pending decisions"):
 Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProject bundled vs existing, auth model.
 
 ### 3. Owner: "commit it and start Phase 1"
-- Git had no identity configured. The owner chose to use their account email (repo-local `user.name=shashankss.sonawane`).
+- Git had no identity configured. The owner chose to use their account email (repo-local `user.name=shashankss.sonawane`). Before the first push to the public repo, the author email was switched to `shashankss@users.noreply.github.com` and the unpushed commits were rewritten.
 - Phase 0 committed on `main` (`ae0bfb7`). Phase 1 work happens on branch `phase-1/foundation`.
 - Auto mode **blocked** downloading portable PostgreSQL 16 binaries from get.enterprisedb.com. Claude switched to SQLite + fakeredis for local tests and put the real-PostgreSQL tests behind `TEST_POSTGRES_URL` (they run in CI).
 - Phase 1 delivered (details in `docs/progress.md`): FastAPI backend (auth/RBAC, full ERD + Alembic, outbox → Redis Streams → SSE, project APIs, arq worker), React frontend shell (login, 7 modules, Portfolio + Project pages, live updates), Dockerfiles, Phase 1 Compose with profiles, CI, Makefile, smoke script.
@@ -29,7 +29,7 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
 ### 4. Owner: "commit, and store all prompts and context so I can resume from home by pulling from the public repo"
 - Added `CLAUDE.md` (auto-loaded by Claude Code) and `docs/context/` (this log, the master prompt, decisions, a resume guide).
 - Committed Phase 1 + context on `phase-1/foundation`.
-- Remote: `origin = https://github.com/shashankss/ai-engineering-platform.git` (public, was empty).
+- Remote: `origin = https://github.com/shashankss/ai-engineering-platform.git` (public, was empty). Pushed `main` and `phase-1/foundation`.
 
 ### Where to pick up next
 1. On a machine with Docker: `cp .env.example .env` (set secrets), `make up`, `make smoke`, then run the PG integration tests (see README).

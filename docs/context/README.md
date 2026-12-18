@@ -10,7 +10,7 @@ cd ai-engineering-platform
 git fetch --all
 git checkout phase-1/foundation   # or whichever branch is newest; see "Current state" in docs/progress.md
 git config user.name  "shashankss.sonawane"
-git config user.email "<the email you commit with>"
+git config user.email "shashankss@users.noreply.github.com"   # keep personal email out of the public history
 ```
 
 ## 2. Set up tooling
