@@ -71,7 +71,15 @@ async def main(env_path: str) -> int:
         if not any(t.get("subtask") for t in meta.get("issueTypes", [])):
             fail("no sub-task issue type: tasks under stories cannot be created")
             problems += 1
+        if vocab.types["epic"].lower() not in types:
+            fail(
+                f"no {vocab.types['epic']} issue type: the platform hierarchy needs it (stories hang under epics). "
+                "Use a Jira Software project (Scrum or Kanban), not a Service Management project"
+            )
+            problems += 1
         for kind, name in vocab.types.items():
+            if kind == "epic" and name.lower() not in types:
+                continue
             if name.lower() in types:
                 ok(f"{kind:<7} -> {name}")
             elif "task" in types:
