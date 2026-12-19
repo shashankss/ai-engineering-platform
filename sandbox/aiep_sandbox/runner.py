@@ -9,6 +9,7 @@ gets the Docker socket, host paths or credentials. Git and GitHub operations hap
 
 from __future__ import annotations
 
+import asyncio
 import re
 import time
 from dataclasses import dataclass
@@ -17,7 +18,7 @@ from typing import Any
 import structlog
 
 from aiep_sandbox.config import SandboxSettings
-from aiep_sandbox.docker import DockerClient, DockerError, ExecResult
+from aiep_sandbox.docker import DockerClient, DockerError, ExecResult, is_missing_image
 
 log = structlog.get_logger(__name__)
 WORKSPACE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
@@ -98,6 +99,29 @@ class SandboxRunner:
     def __init__(self, docker: DockerClient, settings: SandboxSettings) -> None:
         self.docker = docker
         self.s = settings
+        self._pull_lock = asyncio.Lock()
+
+    async def _create(self, name: str, workspace_id: str) -> None:
+        try:
+            await self.docker.create(name, container_spec(self.s, workspace_id))
+        except DockerError as exc:
+            if not is_missing_image(exc):
+                raise
+            # A fresh host has not pulled the sandbox image yet. Pull only the configured image (never one
+            # named by a caller), once even when several workspaces start together, then create again.
+            async with self._pull_lock:
+                try:  # another workspace may have pulled it while this one waited for the lock
+                    await self.docker.create(name, container_spec(self.s, workspace_id))
+                    return
+                except DockerError as again:
+                    if not is_missing_image(again):
+                        raise
+                log.info("sandbox_image_pull", image=self.s.sandbox_image)
+                started = time.monotonic()
+                await self.docker.pull(self.s.sandbox_image)
+                took = round(time.monotonic() - started)
+                log.info("sandbox_image_pulled", image=self.s.sandbox_image, seconds=took)
+            await self.docker.create(name, container_spec(self.s, workspace_id))
 
     async def ensure(self, workspace_id: str) -> str:
         """Create and start the workspace container if needed. Idempotent."""
@@ -105,7 +129,7 @@ class SandboxRunner:
         info = await self.docker.inspect(name)
         if info is None:
             try:
-                await self.docker.create(name, container_spec(self.s, workspace_id))
+                await self._create(name, workspace_id)
                 log.info("sandbox_created", workspace_id=workspace_id)
             except DockerError as exc:
                 if exc.status != 409:  # created concurrently

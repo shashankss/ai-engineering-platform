@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import re
 import struct
 from typing import Any
 
@@ -9,7 +11,7 @@ import pytest
 
 from aiep_sandbox.app import create_app
 from aiep_sandbox.config import SandboxSettings
-from aiep_sandbox.docker import DockerClient, demux
+from aiep_sandbox.docker import DockerClient, DockerError, demux, split_image_ref
 from aiep_sandbox.runner import InvalidWorkspace, SandboxRunner, container_name, container_spec
 
 TOKEN = "t" * 32
@@ -28,12 +30,28 @@ class FakeEngine:
         self.calls: list[tuple[str, str]] = []
         self.exit_code = 0
         self.output = frame(1, b"hello\n") + frame(2, b"warn\n")
+        self.images: set[str] | None = None  # None: every image is present
+        self.pull_error: str | None = None
+        self.create_error: tuple[int, str] | None = None
 
     def handler(self, req: httpx.Request) -> httpx.Response:
         path = req.url.path.removeprefix("/v1.45")
         self.calls.append((req.method, path))
+        if req.method == "POST" and path == "/images/create":
+            ref = req.url.params["fromImage"] + ":" + req.url.params.get("tag", "latest")
+            lines: list[dict[str, Any]] = [{"status": f"Pulling from {ref}"}, {"status": "Download complete"}]
+            if self.pull_error:
+                lines.append({"errorDetail": {"message": self.pull_error}, "error": self.pull_error})
+            elif self.images is not None:
+                self.images.add(ref)
+            return httpx.Response(200, content="\r\n".join(json.dumps(x) for x in lines).encode())
         if req.method == "POST" and path == "/containers/create":
             name = req.url.params["name"]
+            if self.create_error:
+                return httpx.Response(self.create_error[0], json={"message": self.create_error[1]})
+            image = json.loads(req.content)["Image"]
+            if self.images is not None and image not in self.images:
+                return httpx.Response(404, json={"message": f"No such image: {image}"})
             if name in self.containers:
                 return httpx.Response(409, json={"message": "conflict"})
             self.containers[name] = {"spec": json.loads(req.content), "running": False}
@@ -134,6 +152,52 @@ async def test_ensure_is_idempotent(runner: SandboxRunner, engine: FakeEngine) -
     assert await runner.ensure("ws-1") == "aiep-ws-ws-1"
     assert sum(1 for m, p in engine.calls if p == "/containers/create") == 1
     assert engine.containers["aiep-ws-ws-1"]["running"] is True
+
+
+async def test_ensure_pulls_the_missing_sandbox_image_once(runner: SandboxRunner, engine: FakeEngine) -> None:
+    # a fresh host: the image was never pulled; two workspaces start at the same time
+    engine.images = set()
+    names = await asyncio.gather(runner.ensure("ws-1"), runner.ensure("ws-2"))
+    assert list(names) == ["aiep-ws-ws-1", "aiep-ws-ws-2"]
+    assert engine.images == {"python:3.12-slim"}
+    assert sum(1 for m, p in engine.calls if p == "/images/create") == 1
+    assert all(c["running"] for c in engine.containers.values())
+
+
+async def test_ensure_skips_the_pull_when_the_image_exists(runner: SandboxRunner, engine: FakeEngine) -> None:
+    engine.images = {"python:3.12-slim"}
+    await runner.ensure("ws-1")
+    assert not any(p == "/images/create" for _, p in engine.calls)
+
+
+async def test_a_failed_pull_is_reported(runner: SandboxRunner, engine: FakeEngine) -> None:
+    engine.images = set()
+    engine.pull_error = "toomanyrequests: rate limit"
+    with pytest.raises(DockerError, match=re.escape("pull python:3.12-slim failed: toomanyrequests")):
+        await runner.ensure("ws-1")
+    assert engine.containers == {}
+
+
+async def test_other_create_errors_do_not_trigger_a_pull(runner: SandboxRunner, engine: FakeEngine) -> None:
+    engine.create_error = (404, "network aiep_sandbox not found")
+    with pytest.raises(DockerError, match="network aiep_sandbox not found"):
+        await runner.ensure("ws-1")
+    assert not any(p == "/images/create" for _, p in engine.calls)
+
+
+@pytest.mark.parametrize(
+    ("ref", "expected"),
+    [
+        ("python:3.12-slim", ("python", "3.12-slim")),
+        ("python", ("python", "latest")),
+        ("ghcr.io/org/img:1.2", ("ghcr.io/org/img", "1.2")),
+        ("registry:5000/img", ("registry:5000/img", "latest")),
+        ("registry:5000/img:2", ("registry:5000/img", "2")),
+        ("python@sha256:" + "a" * 64, ("python@sha256:" + "a" * 64, None)),
+    ],
+)
+def test_split_image_ref(ref: str, expected: tuple[str, str | None]) -> None:
+    assert split_image_ref(ref) == expected
 
 
 async def test_run_wraps_in_timeout_and_demuxes(runner: SandboxRunner, engine: FakeEngine) -> None:
