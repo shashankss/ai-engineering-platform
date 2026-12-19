@@ -100,11 +100,11 @@ class Project(UUIDPKMixin, TimestampMixin, Base):
         Index("ix_projects_status", "status"),
         Index("ix_projects_owner_id", "owner_id"),
         Index(
-            "uq_projects_openproject_id",
-            "openproject_id",
+            "uq_projects_jira_label",
+            "jira_label",
             unique=True,
-            postgresql_where=text("openproject_id IS NOT NULL"),
-            sqlite_where=text("openproject_id IS NOT NULL"),
+            postgresql_where=text("jira_label IS NOT NULL"),
+            sqlite_where=text("jira_label IS NOT NULL"),
         ),
         CheckConstraint("budget_usd IS NULL OR budget_usd > 0", name="budget_positive"),
     )
@@ -115,11 +115,12 @@ class Project(UUIDPKMixin, TimestampMixin, Base):
     status: Mapped[ProjectStatus] = mapped_column(enum_text(ProjectStatus), default=ProjectStatus.DRAFT)
     health: Mapped[ProjectHealth] = mapped_column(enum_text(ProjectHealth), default=ProjectHealth.GREEN)
     owner_id: Mapped[uuid.UUID] = _fk("users.id", ondelete="RESTRICT")
-    openproject_id: Mapped[int | None] = mapped_column(Integer)
-    openproject_sync_dirty: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
-    openproject_synced_at: Mapped[datetime | None] = mapped_column(TZ)
-    openproject_reconciled_at: Mapped[datetime | None] = mapped_column(TZ)
-    openproject_sync_error: Mapped[str | None] = mapped_column(Text)
+    # Jira: one Jira project for the platform; a platform project is the label on all of its issues.
+    jira_label: Mapped[str | None] = mapped_column(String(255))
+    jira_sync_dirty: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    jira_synced_at: Mapped[datetime | None] = mapped_column(TZ)
+    jira_reconciled_at: Mapped[datetime | None] = mapped_column(TZ)
+    jira_sync_error: Mapped[str | None] = mapped_column(Text)
     budget_usd: Mapped[Decimal | None] = mapped_column(Money)
     spent_usd: Mapped[Decimal] = mapped_column(Money, default=Decimal(0), server_default=text("0"))
     # Bumped explicitly on user-visible edits; not an ORM version_id_col, because background jobs (health,
@@ -159,15 +160,15 @@ class Task(UUIDPKMixin, TimestampMixin, Base):
         Index(
             "ix_tasks_sync_dirty",
             "project_id",
-            postgresql_where=text("openproject_sync_dirty"),
-            sqlite_where=text("openproject_sync_dirty = 1"),
+            postgresql_where=text("jira_sync_dirty"),
+            sqlite_where=text("jira_sync_dirty = 1"),
         ),
         Index(
-            "uq_tasks_openproject_id",
-            "openproject_id",
+            "uq_tasks_jira_issue_id",
+            "jira_issue_id",
             unique=True,
-            postgresql_where=text("openproject_id IS NOT NULL"),
-            sqlite_where=text("openproject_id IS NOT NULL"),
+            postgresql_where=text("jira_issue_id IS NOT NULL"),
+            sqlite_where=text("jira_issue_id IS NOT NULL"),
         ),
     )
 
@@ -179,14 +180,14 @@ class Task(UUIDPKMixin, TimestampMixin, Base):
     status: Mapped[TaskStatus] = mapped_column(enum_text(TaskStatus), default=TaskStatus.NEW)
     priority: Mapped[Priority] = mapped_column(enum_text(Priority), default=Priority.NORMAL)
     assigned_agent: Mapped[str | None] = mapped_column(String(120))
-    openproject_id: Mapped[int | None] = mapped_column(Integer)
-    openproject_lock_version: Mapped[int | None] = mapped_column(Integer)
+    jira_issue_id: Mapped[int | None] = mapped_column(BigInteger)
+    jira_issue_key: Mapped[str | None] = mapped_column(String(64))
     # Row-level outbox: set in the same transaction as a local change; the worker pushes and clears it.
-    openproject_sync_dirty: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
-    openproject_sync_error: Mapped[str | None] = mapped_column(Text)
+    jira_sync_dirty: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    jira_sync_error: Mapped[str | None] = mapped_column(Text)
     synced_at: Mapped[datetime | None] = mapped_column(TZ)
     # User-facing optimistic-lock version (If-Match). Bumped explicitly on content changes only, so background
-    # sync bookkeeping (openproject_* / synced_at) never causes spurious 412s for people editing the task.
+    # sync bookkeeping (jira_* / synced_at) never causes spurious 412s for people editing the task.
     version: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
 
 
@@ -204,8 +205,8 @@ class TaskDependency(Base):
     relation: Mapped[DependencyRelation] = mapped_column(
         enum_text(DependencyRelation), default=DependencyRelation.BLOCKS
     )
-    openproject_relation_id: Mapped[int | None] = mapped_column(Integer)
-    openproject_sync_error: Mapped[str | None] = mapped_column(Text)
+    jira_link_id: Mapped[int | None] = mapped_column(BigInteger)
+    jira_sync_error: Mapped[str | None] = mapped_column(Text)
 
 
 # --------------------------------------------------------------------------- agents & executions

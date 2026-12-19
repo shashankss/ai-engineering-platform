@@ -182,3 +182,23 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
 3. Optional: add **Checks: read** to the GitHub token (CI is read from the Actions API without it).
 4. On a new machine: venvs for `backend/`, `agents/`, `mcp/`, `sandbox/` (`pip install -e ../contracts -e ".[dev]"`; sandbox without contracts); `secrets/` only for the production overlay (`python deploy/secrets/init.py`).
 - Checklist follow-ups: gitleaks secret scanning added to CI (history clean); a real in-place restore on the live dev stack passed (`deploy/e2e/phase7_restore.py`). The live database now is the restore of backup 20261218T214710Z (identical data).
+
+## Session 3 — 2026-12-19: Jira replaces OpenProject (Phase 8)
+- Owner: "Use JIRA instead of OpenProject". Decisions:
+  - Jira Cloud;
+  - replace OpenProject, don't keep both;
+  - one Jira project with a **label per platform project**. The owner first chose an Epic per project, then labels once told that plans are 3 levels deep.
+- Built on `phase-8/jira`: Jira client, sync, webhooks, migration 0007, API/UI, deploy and docs. Details and test results: progress.md → Phase 8.
+- On this machine:
+  - Docker Desktop was not running; started it, and the stack came back.
+  - Backup `backups/20261219T031718Z` taken, then 0007 applied to the live DB.
+  - The `openproject` container is stopped (not removed).
+  - Local `.env`: the `OPENPROJECT_*` lines were replaced by empty `JIRA_*` placeholders (no values printed).
+  - Note: the live database held only 6 rows (0 projects) *before* this session's changes.
+- **Not yet verified live against Jira**: it needs the owner's site and token.
+
+### Where to pick up next
+1. **Owner:** Jira site + project + classic API token → `.env` (`deploy/jira/README.md`, decisions.md → Pending 6).
+2. Run `deploy/jira/check.py`, `test_jira_live.py` (checks the link direction), and `deploy/e2e/jira_two_way.py`. Record the results in progress.md, then open the PR for `phase-8/jira`.
+3. Still open from before: sign `docs/operations/security-checklist.md`; tenancy (Pending 4); production host/domain.
+

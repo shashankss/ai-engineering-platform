@@ -5,7 +5,7 @@
     python deploy/secrets/init.py --from-env   # take values from .env where present (migrating a dev setup)
     python deploy/secrets/init.py --rotate mcp_token_secret,tool_audit_token   # replace these with new values
 
-Externally issued secrets (OpenRouter key, GitHub token, OpenProject API key) cannot be generated: they come
+Externally issued secrets (OpenRouter key, GitHub token, Jira API token) cannot be generated: they come
 from .env with --from-env, or are written by hand into secrets/<name>. Existing files are left alone unless
 rotated. On Linux the files are created with mode 0600.
 """
@@ -27,13 +27,13 @@ GENERATED = [
     "bootstrap_admin_password",
     "agent_a2a_token",
     "github_webhook_secret",
-    "openproject_webhook_secret",
+    "jira_webhook_secret",
     "mcp_token_secret",
     "mcp_admin_token",
     "sandbox_runner_token",
     "tool_audit_token",
 ]
-EXTERNAL = ["openrouter_api_key", "github_token", "openproject_api_key", "oidc_client_secret"]
+EXTERNAL = ["openrouter_api_key", "github_token", "jira_api_token", "oidc_client_secret"]
 DERIVED = ["database_url", "service_tokens"]
 
 

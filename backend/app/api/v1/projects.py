@@ -11,7 +11,7 @@ from app.api.deps import MemberDep, SessionDep, SettingsDep, ViewerDep
 from app.core.errors import Conflict
 from app.domain.enums import ProjectHealth, ProjectStatus
 from app.domain.schemas import (
-    OpenProjectLink,
+    JiraLink,
     Page,
     PortfolioOverview,
     ProjectCreate,
@@ -20,6 +20,7 @@ from app.domain.schemas import (
     RequirementOut,
     TimelineEvent,
 )
+from app.integrations.jira.mapping import label_search_url
 from app.persistence.models import IdempotencyRecord
 from app.services import projects as svc
 from app.services import workflows as wf_svc
@@ -95,21 +96,19 @@ async def get_project(
     project = await svc.get_project(session, project_id)
     summary = await svc.project_summary(session, project_id)
     req = await svc.latest_requirement(session, project_id)
-    op_url = (
-        f"{settings.openproject_public_url.rstrip('/')}/projects/{project.openproject_id}"
-        if settings.openproject_public_url and project.openproject_id
-        else None
-    )
+
     return ProjectDetail(
         **ProjectOut.model_validate(project).model_dump(),
         summary=summary,
-        openproject=OpenProjectLink(
-            enabled=settings.openproject_enabled,
-            project_id=project.openproject_id,
-            url=op_url,
-            synced_at=project.openproject_synced_at,
-            sync_pending=project.openproject_sync_dirty,
-            error=project.openproject_sync_error,
+        jira=JiraLink(
+            enabled=settings.jira_enabled,
+            label=project.jira_label,
+            url=label_search_url(settings.jira_url, settings.jira_project_key, project.jira_label)
+            if settings.jira_enabled
+            else None,
+            synced_at=project.jira_synced_at,
+            sync_pending=project.jira_sync_dirty,
+            error=project.jira_sync_error,
         ),
         latest_requirement=RequirementOut.model_validate(req) if req else None,
     )

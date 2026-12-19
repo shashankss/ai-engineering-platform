@@ -45,7 +45,7 @@ export function TaskBoard({ projectId }: { projectId: string }) {
             <small className="muted"> · after {(blockedBy.get(t.id) ?? []).map((d) => d.title).join(", ")}</small>
           )}
         </span>
-        <SyncChip task={t} baseUrl={board.data?.openproject_url ?? null} />
+        <SyncChip task={t} browseUrl={board.data?.jira_browse_url ?? null} />
         <select aria-label={`Status of ${t.title}`} value={t.status} disabled={setStatus.isPending}
           onChange={(e) => setStatus.mutate({ task: t, status: e.target.value as TaskStatus })}>
           {TASK_STATUSES.map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
@@ -65,13 +65,12 @@ export function TaskBoard({ projectId }: { projectId: string }) {
   );
 }
 
-function SyncChip({ task, baseUrl }: { task: Task; baseUrl: string | null }) {
-  if (task.openproject_sync_error) return <span className="badge status-blocked" title={task.openproject_sync_error}>sync error</span>;
-  if (task.openproject_sync_dirty) return <span className="badge" title="Waiting to be pushed to OpenProject">syncing</span>;
-  if (task.openproject_id) {
-    const href = baseUrl ? baseUrl.replace(/\/projects\/\d+\/work_packages$/, `/work_packages/${task.openproject_id}`) : null;
-    return href ? <a className="badge health-green" href={href} target="_blank" rel="noreferrer">OP #{task.openproject_id}</a>
-      : <Badge value={`OP #${task.openproject_id}`} kind="health" />;
+function SyncChip({ task, browseUrl }: { task: Task; browseUrl: string | null }) {
+  if (task.jira_sync_error) return <span className="badge status-blocked" title={task.jira_sync_error}>sync error</span>;
+  if (task.jira_sync_dirty) return <span className="badge" title="Waiting to be pushed to Jira">syncing</span>;
+  if (task.jira_issue_key) {
+    return browseUrl ? <a className="badge health-green" href={`${browseUrl}${task.jira_issue_key}`} target="_blank" rel="noreferrer">{task.jira_issue_key}</a>
+      : <Badge value={task.jira_issue_key} kind="health" />;
   }
   return null;
 }

@@ -1,6 +1,6 @@
 """Lifecycle graph v1 end to end (SQLite, fakeredis, in-memory checkpointer, fake Supervisor via A2A types).
 
-Covers: requirement → analysis → SRS → human approval interrupt → OpenProject mark → plan → tasks; change
+Covers: requirement → analysis → SRS → human approval interrupt → Jira mark → plan → tasks; change
 requests and rejection; failure + retry from the checkpoint; in-node retries; idempotent plan replay; budget
 guard; stale-run recovery; and that only human approvers can decide.
 """
@@ -108,7 +108,7 @@ class TestHappyPath:
                 (TaskKind.EPIC, "Assignment"),
                 (TaskKind.STORY, "Assign tasks"),
             ]
-            assert all(t.openproject_sync_dirty for t in tasks)  # the sync worker pushes them to OpenProject
+            assert all(t.jira_sync_dirty for t in tasks)  # the sync worker pushes them to Jira
             by_title = {t.title: t for t in tasks}
             assert by_title["Task schema"].assigned_agent == "schema.design"
             assert by_title["Task API"].parent_id == by_title["Create tasks"].id
@@ -125,7 +125,7 @@ class TestHappyPath:
             assert req.status == RequirementStatus.APPROVED
             project = await s.get(Project, uuid.UUID(pid))
             assert project is not None
-            assert project.openproject_sync_dirty
+            assert project.jira_sync_dirty
 
         kinds = [
             a["kind"]

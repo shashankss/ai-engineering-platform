@@ -173,7 +173,7 @@ async def qa(state: LifecycleState, runtime: Runtime[WorkflowDeps]) -> Lifecycle
 
 
 async def rework(state: LifecycleState, runtime: Runtime[WorkflowDeps]) -> LifecycleState:
-    """Stage 13: record the failure as a bug under the task (synced to OpenProject), then fix it."""
+    """Stage 13: record the failure as a bug under the task (synced to Jira), then fix it."""
     deps = runtime.context
     project_id, _ = _ids(state)
     await _mark(deps, state, "rework")

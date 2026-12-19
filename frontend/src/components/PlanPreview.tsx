@@ -1,6 +1,6 @@
 import type { PlanItem, WorkPlan } from "../api/types";
 
-/** The Supervisor's work breakdown as generated (before/independent of edits made in OpenProject). */
+/** The Supervisor's work breakdown as generated (before/independent of edits made in Jira). */
 export function PlanPreview({ plan }: { plan: WorkPlan }) {
   return (
     <div className="plan">

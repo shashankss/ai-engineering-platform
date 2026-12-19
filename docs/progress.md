@@ -421,3 +421,60 @@ Install Docker Desktop (WSL2 backend), confirm the open decisions, then start Ph
 5. Checklist follow-ups (2026-12-19, branch `chore/secret-scan-restore-test`):
    - **Secret scanning in CI:** gitleaks over the full git history on every PR; local run over 44 commits found only one test placeholder (allowlisted by value); verified it catches a fake GitHub token.
    - **Real in-place restore** (`deploy/e2e/phase7_restore.py` on the live dev stack): backup (5,761 rows) → drill OK → marker project created after the backup → `restore.py` → healthy in 24 s; same 22 projects, the marker gone, 16/16 sampled artifacts byte-identical through the API, row counts equal, login, approvals and the worker work: **PHASE 7 RESTORE OK**.
+
+## 2026-12-19 — Phase 8: Jira Cloud replaces OpenProject
+Branch `phase-8/jira`. Owner decisions: Jira **Cloud**; **replace** OpenProject; **one Jira project, a label per platform project** (see decisions.md).
+
+### Delivered
+- `app/integrations/jira/`:
+  - `IssueTracker` port;
+  - `JiraClient` (REST v3; ADF descriptions; issue types and create-screen fields discovered and cached; transitions; idempotent "Blocks" links with the id read back; enhanced JQL search with token pagination; 429/5xx retries with Retry-After);
+  - vocabulary and hierarchy mapping.
+- `app/services/jira_sync.py`:
+  - push with intent row + `aiep-ref` marker (no duplicates on a lost response);
+  - Epic / standard / Sub-task levels;
+  - status by transition, with fallbacks;
+  - unreachable status logged, not an error;
+  - reconcile by label every minute;
+  - import of issues people create with the label;
+  - echo-safe inbound;
+  - Epic moves in Jira update the platform parent.
+- Webhooks: `POST /api/v1/webhooks/jira` (HMAC-SHA256 `X-Hub-Signature`, dedupe by `X-Atlassian-Webhook-Identifier`; the worker re-reads the issue).
+- API/UI:
+  - `jira` block on the project, with a link to the label search;
+  - `POST /projects/{id}/jira/sync`;
+  - issue keys linking to `/browse/KEY` on the task board.
+- Migration **0007**: `jira_*` columns, enum values `jira`; old OpenProject links and webhook rows dropped; existing rows not auto-pushed.
+- Removed: the `openproject` service and its volumes from Compose, `deploy/openproject/`, and the OpenProject e2e scripts. Secrets: `jira_api_token` and `jira_webhook_secret` in the production overlay.
+- Added:
+  - `deploy/jira/README.md` (setup);
+  - `deploy/jira/check.py` (read-only check of the settings against the live project);
+  - `deploy/e2e/jira_two_way.py` (live end-to-end);
+  - `tests/integration/test_jira_live.py`.
+
+  Docs updated: architecture, API, data model, operations. `schema-postgres.sql` regenerated through 0007; it had stopped at 0002.
+
+### Test results (office machine)
+| Check | Result |
+|---|---|
+| Backend `pytest tests/unit` | **222 passed**. New: `test_jira_client.py` (18, recorded-shape REST v3 responses), `test_jira_sync.py` (20, fake tracker that enforces Jira's hierarchy and transitions); webhook/API tests ported |
+| Migrations (SQLite up/down + models match) | pass |
+| PostgreSQL integration (`TEST_POSTGRES_URL`, throwaway postgres:16) | `test_postgres.py` 2 passed. `test_workflow_postgres.py` fails locally only because this Windows venv lacks libpq/psycopg-binary (environment, unchanged code path; runs in CI) |
+| ruff / ruff format / mypy | pass |
+| Frontend tsc / eslint / vitest | pass / pass / **22 passed** |
+| Compose config (dev and prod overlay, `.env.example`) | pass |
+| Live stack | backup taken first (`backups/20261219T031718Z`); migration 0006 → 0007 applied on PostgreSQL; api ready; worker runs `jira_*` jobs (idle while Jira is unconfigured); `/webhooks/jira` answers 503 without a secret; the old OpenProject container stopped (not removed; its volumes remain) |
+| Live Jira (`check.py`, `test_jira_live.py`, `jira_two_way.py`) | **not run: needs the owner's Jira site and API token** |
+
+### Next
+1. Owner: create the Jira site/project and classic API token; put the 4 `JIRA_*` values in `.env` (decisions.md → Pending 6).
+2. Then run, in order:
+   - `deploy/jira/check.py .env`;
+   - `test_jira_live.py`, which also confirms the "Blocks" link direction against real Jira;
+   - restart api and worker;
+   - `deploy/e2e/jira_two_way.py .env`.
+
+   Record the results here.
+3. Optional cleanup on this machine: `docker rm aiep-openproject-1` and `docker volume rm aiep_opdata aiep_oppgdata` (old OpenProject data).
+4. Production overlay: re-run `python deploy/secrets/init.py --from-env` to create `secrets/jira_api_token` (`secrets/openproject_api_key` is no longer used).
+

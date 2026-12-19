@@ -198,7 +198,7 @@ class ActorType(StrEnum):
 
 class WebhookSource(StrEnum):
     GITHUB = "github"
-    OPENPROJECT = "openproject"
+    JIRA = "jira"
 
 
 class WebhookStatus(StrEnum):
@@ -210,7 +210,7 @@ class WebhookStatus(StrEnum):
 
 
 class ExternalSystem(StrEnum):
-    OPENPROJECT = "openproject"
+    JIRA = "jira"
     GITHUB = "github"
 
 

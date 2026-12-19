@@ -8,7 +8,7 @@ Domain and workflow code depend only on ports. Unit tests use fakes. Integration
 ```
 backend/app/integrations/
   llm/        port: LLMGateway          adapter: OpenRouterGateway
-  openproject/port: ProjectTracker      adapter: OpenProjectClient
+  jira/       port: IssueTracker        adapter: JiraClient
   github/     port: SourceControl       adapter: GitHubAppClient
   a2a/        port: AgentClient         adapter: A2AHttpClient
   tools/      port: ToolGateway         adapter: MCPToolGateway
@@ -100,25 +100,43 @@ The Engineering Agent is an **MCP client**. Tool servers run in `mcp-gateway`.
 - **Policy:** code defaults + env (see `mcp/aiep_mcp/policy.py`, `config.py`); not a YAML file.
 - **Audit:** `POST /api/v1/internal/tool-invocations` before each call (decision + reason), `PATCH …/{id}` after (exit code, duration, content-free summary). Fail closed. Contents are stored as size + hash. Command output is returned to the agent, not stored as an artifact (the summary keeps sizes and exit codes).
 
-## 4. OpenProject
+## 4. Jira Cloud (replaced OpenProject on 2026-12-19)
 
-- **API:** OpenProject API v3 (HAL+JSON), base `${OPENPROJECT_URL}/api/v3`. Auth: API key via basic auth (`apikey:<token>`) for a dedicated **bot user** with a custom role that can only manage the projects it creates.
+- **API:** Jira Cloud REST API v3, base `${JIRA_URL}/rest/api/3`. Auth: basic auth with a bot account's email and a classic API token. The account needs Browse, Create, Edit, Transition and Link issues in one project.
+- **Layout:** one Jira project (`JIRA_PROJECT_KEY`) for the whole platform. A platform project is a **label** (`aiep-<slug>`, stored in `projects.jira_label`) on all of its issues. There is nothing to create remotely for a project, and no admin rights are needed.
+- **Hierarchy** (`mapping.level_of`):
+
+  | Platform | Jira |
+  |---|---|
+  | epic | Epic |
+  | task with no parent, or a story/task/bug under an epic | standard issue (Story/Task/Bug), whose parent is the Epic |
+  | anything under a standard issue or sub-task | Sub-task of the nearest standard ancestor, because Jira sub-tasks cannot nest |
+
+  A type the project lacks (e.g. no Story in a Kanban project) falls back to Task.
 - **Operations:**
-  - `POST /projects`: create project (identifier = platform slug).
-  - `POST /projects/{id}/work_packages`: create Epic / Feature(User story) / Task (type IDs discovered via `GET /types` and cached).
-  - `PATCH /work_packages/{id}`: status, priority, assignee, description. **Requires `lockVersion`.** On 409, refetch and retry.
-  - `POST /work_packages/{id}/relations`: `follows`/`precedes`/`blocks`, used for dependencies. Parent-child via the `parent` link.
-  - `POST /work_packages/{id}/activities`: comments (agent progress notes).
-- **Mapping:** platform `tasks.kind` (epic|story|task|bug) → OpenProject type. Platform status → OpenProject status via a configurable map (`config/openproject-status-map.yaml`), since status names vary per instance.
-- **Writes:** only via the `openproject.sync` outbox consumer. Each write carries an idempotency key stored in `external_sync_log`, so a retry doesn't create duplicates. Creates are pre-checked by searching for a custom field `platform_ref` that holds the platform UUID.
-- **Reads/sync:** OpenProject webhooks (`work_package:created/updated`) go to `/api/v1/webhooks/openproject`, with HMAC verification. There is also a reconciler every 5 min that uses `filters=[{"updatedAt":{"operator":">t-","values":[...]}}]`. Human edits in OpenProject (e.g. a status change to "On hold") flow back and can pause the workflow.
+  - `POST /issue` with labels, parent and an ADF description. Priority is set only when it is on the create screen (`createmeta`).
+  - `PUT /issue/{id}` for summary, description, priority, and an Epic parent for standard issues.
+  - `GET/POST /issue/{id}/transitions` for status.
+  - `POST /issueLink` with type "Blocks". Jira answers 201 with no body, so the link id is read back from `issuelinks`; this also makes the call idempotent.
+  - `POST /search/jql` (enhanced search, `nextPageToken` pagination).
+- **Status:** changed by workflow transitions only. Each platform status has a preferred Jira name and fallbacks:
+  - *ready* → To Do;
+  - *in_review* → In Review, else In Progress;
+  - *cancelled* → Cancelled, else Done.
 
-### As implemented (Phase 2)
-- **Outbound:** row-level outbox. Local changes set `openproject_sync_dirty` in the same transaction, and the worker pushes every 5 s (`openproject_push_job`). Creates write an `external_sync_log` intent row *before* the remote call and embed `aiep-ref:<task uuid>` in the description. A retry searches for the marker first, so a lost create response can't produce a duplicate. Status is set with a PATCH after create, because OpenProject applies its workflow on transitions. A 409 is retried with a fresh `lockVersion`.
-- **Errors:** retryable errors (5xx/429/network) keep the item dirty. Permanent errors (e.g. 422 workflow refusal) are stored on the row, shown in the UI and lower project health. "Sync now" clears them.
-- **Inbound:** a webhook is verified, stored deduplicated by body hash (OpenProject sends no delivery id), and applied by `openproject_webhooks_job` every 2 s. The reconciler runs every 5 min with a 2-minute overlap. OpenProject wins unless the task has an unpushed local change. Applying an identical state is a no-op, so our own pushes echoing back don't loop. Unknown work packages in linked projects are imported.
-- **Identifiers:** OpenProject project identifier = `aiep-<slug>`. An existing project with that identifier is adopted.
-- **Dependencies:** `B blocks A` is created from B with type `blocks`. `A follows B` is created from A with type `follows`.
+  If no candidate is reachable from the current status, the issue keeps its status and a warning is logged; this is not a sync failure. Inbound, a Jira status that is a candidate of the local status is "no change", so READY is not downgraded to NEW by "To Do". Names are configurable (`JIRA_STATUS_MAP`, `JIRA_TYPE_MAP`, `JIRA_PRIORITY_MAP`).
+- **Outbound:** row-level outbox.
+  - Local changes set `jira_sync_dirty` in the same transaction. The worker pushes every 5 s (`jira_push_job`, under the Redis lock `lock:jira_sync`).
+  - Creates write an `external_sync_log` intent row *before* the call and embed `aiep-ref:<task uuid>` in the description. A retry after an unknown outcome scans the project's label for the marker, so a lost response can't produce a duplicate.
+  - Jira has no optimistic lock: a pending local change simply overwrites the remote fields.
+- **Errors:** retryable errors (5xx/429/network) keep the item dirty. Permanent errors (400 validation, 401/403) are stored on the row, shown in the UI and lower project health. "Sync now" (`POST /projects/{id}/jira/sync`) clears them, and also exports a project created before Jira was configured.
+- **Inbound:**
+  - *Reconcile, every minute:* JQL `labels = <label> AND updated >= "-Nm"`. Relative minutes avoid the bot user's time zone. The window overlaps by 2 minutes.
+  - *Webhooks, optional:* only when Jira can reach the platform over HTTPS. The admin webhook with a secret sends `X-Hub-Signature: sha256=…`, verified with HMAC. Deliveries are deduplicated by `X-Atlassian-Webhook-Identifier`. The payload is only a wake-up: the worker reads the issue from the API.
+  - Jira wins (title, status, priority, Epic parent) unless the task has an unpushed local change. Applying an identical state is a no-op, so echoes don't loop.
+  - Issues that people create with a project's label are imported.
+- **Dependencies:** `A blocks-on B` and `A follows B` both become "B blocks A". Jira has no "follows" type.
+- **Setup and checks:** `deploy/jira/README.md`. `deploy/jira/check.py` validates the configured names against the live project (read-only). `deploy/e2e/jira_two_way.py` is the live end-to-end check.
 
 ## 5. GitHub
 
@@ -148,7 +166,7 @@ The Engineering Agent is an **MCP client**. Tool servers run in `mcp-gateway`.
 1. Every outbound side effect has a deterministic idempotency key: `{workflow_thread}:{node}:{attempt-independent-step}`.
 2. External IDs are recorded **before** the workflow moves on. A replayed node first looks up an existing external ID.
 3. Inbound webhooks are persisted before they are acknowledged. Processors are idempotent.
-4. Reconcilers (A2A tasks, GitHub checks, OpenProject) cover lost events.
+4. Reconcilers (A2A tasks, GitHub checks, Jira) cover lost events.
 5. Circuit breaker per integration (open after N consecutive failures). The open state is shown in the Agent Control Center.
 
 ## 8. Security controls per integration
@@ -156,10 +174,10 @@ The Engineering Agent is an **MCP client**. Tool servers run in `mcp-gateway`.
 | Integration | Credential | Storage | Least privilege |
 |---|---|---|---|
 | OpenRouter | API key | env / Docker secret | Per-key spend limit configured in OpenRouter |
-| OpenProject | Bot user API key | env / secret | Custom role, only on platform-created projects |
+| Jira Cloud | Bot account API token (classic) | env / secret file | Project permissions only (no Jira admin); one project |
 | GitHub | App private key + app ID | Docker secret file | Per-repo installation tokens (1 h TTL), no admin, no bypass |
 | GitHub webhooks | Webhook secret | secret | HMAC-SHA256 verification |
-| OpenProject webhooks | Webhook secret | secret | HMAC verification |
+| Jira webhooks (optional) | Webhook secret | secret | HMAC-SHA256 verification |
 | Agents | Service JWT (per agent) | secret | Cannot call approval decisions or admin endpoints |
 | MCP | Per-execution token | minted at runtime, in memory | One workspace, expires with the execution |
 

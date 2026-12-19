@@ -95,7 +95,7 @@ class ProjectOut(ORM):
     status: ProjectStatus
     health: ProjectHealth
     owner_id: uuid.UUID
-    openproject_id: int | None
+    jira_label: str | None
     budget_usd: Money | None
     spent_usd: Money
     version: int
@@ -103,10 +103,10 @@ class ProjectOut(ORM):
     updated_at: datetime
 
 
-class OpenProjectLink(BaseModel):
+class JiraLink(BaseModel):
     enabled: bool
-    project_id: int | None
-    url: str | None
+    label: str | None
+    url: str | None  # Jira issue search for this project's label
     synced_at: datetime | None
     sync_pending: bool
     error: str | None
@@ -120,7 +120,7 @@ class ProjectSummary(BaseModel):
 
 class ProjectDetail(ProjectOut):
     summary: ProjectSummary
-    openproject: OpenProjectLink
+    jira: JiraLink
     latest_requirement: RequirementOut | None
 
 
@@ -178,8 +178,8 @@ class DependencyOut(ORM):
     task_id: uuid.UUID
     depends_on_task_id: uuid.UUID
     relation: DependencyRelation
-    openproject_relation_id: int | None
-    openproject_sync_error: str | None
+    jira_link_id: int | None
+    jira_sync_error: str | None
 
 
 class TaskOut(ORM):
@@ -192,9 +192,10 @@ class TaskOut(ORM):
     status: TaskStatus
     priority: Priority
     assigned_agent: str | None
-    openproject_id: int | None
-    openproject_sync_dirty: bool
-    openproject_sync_error: str | None
+    jira_issue_id: int | None
+    jira_issue_key: str | None
+    jira_sync_dirty: bool
+    jira_sync_error: str | None
     synced_at: datetime | None
     version: int
     created_at: datetime
@@ -204,7 +205,7 @@ class TaskOut(ORM):
 class TaskBoard(BaseModel):
     tasks: list[TaskOut]
     dependencies: list[DependencyOut]
-    openproject_url: str | None
+    jira_browse_url: str | None  # issue link = jira_browse_url + jira_issue_key
 
 
 # ---------------------------------------------------------------- workflow, approvals, agents, artifacts

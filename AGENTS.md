@@ -13,7 +13,7 @@ backend/            FastAPI app, domain, persistence, integrations, workflows (L
   app/domain/       Pydantic models, enums, pure business rules (no I/O)
   app/services/     Use cases. Orchestrate repos + ports. Emit audit events
   app/persistence/  SQLAlchemy models, repositories, Alembic migrations
-  app/integrations/ Ports (Protocols) + adapters: llm, openproject, github, a2a, tools, storage
+  app/integrations/ Ports (Protocols) + adapters: llm, jira, github, a2a, tools, storage
   app/workflows/    LangGraph graphs, nodes, interrupts
   app/workers/      arq job entrypoints
   app/events/       Event envelope, schemas, outbox, relay

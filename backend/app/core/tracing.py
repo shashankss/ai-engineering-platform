@@ -1,7 +1,7 @@
 """OpenTelemetry tracing (Phase 7). Off unless OTEL_EXPORTER_OTLP_ENDPOINT is set.
 
 Each service (api, worker) exports spans over OTLP/HTTP. Outgoing httpx calls (A2A to agents, GitHub,
-OpenProject, the MCP gateway) carry the W3C `traceparent` header, and the agents and gateway continue the
+Jira, the MCP gateway) carry the W3C `traceparent` header, and the agents and gateway continue the
 trace, so one trace follows a workflow step from the worker through the agent and its tool calls. Spans carry
 IDs and names only: never prompts, tokens or request bodies.
 """

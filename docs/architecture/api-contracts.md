@@ -2,7 +2,7 @@
 
 Status: **Partially implemented (Phase 1)**: health, auth, projects (create/list/get/timeline), analytics overview and the SSE stream. The live OpenAPI spec is served at `/api/v1/openapi.json`.
 
-Phase 2 additions: `GET/POST /projects/{id}/tasks` (the GET returns `{tasks, dependencies, openproject_url}`), `GET/PATCH /tasks/{id}` (`If-Match: <version>` → 412), `POST /tasks/{id}/dependencies` (400 on cycles, 409 on duplicates), `POST /projects/{id}/openproject/sync` (re-marks items for push and clears permanent errors), `POST /webhooks/openproject` (`X-OP-Signature` HMAC → 401, duplicate body → 200, otherwise 202). `GET /projects/{id}` now includes `openproject: {enabled, project_id, url, synced_at, sync_pending, error}`.
+Phase 2 additions: `GET/POST /projects/{id}/tasks` (the GET returns `{tasks, dependencies, jira_browse_url}`), `GET/PATCH /tasks/{id}` (`If-Match: <version>` → 412), `POST /tasks/{id}/dependencies` (400 on cycles, 409 on duplicates), `POST /projects/{id}/jira/sync` (re-marks items for push and clears permanent errors), `POST /webhooks/jira` (`X-Hub-Signature: sha256=` HMAC → 401, duplicate `X-Atlassian-Webhook-Identifier` → 200, otherwise 202). `GET /projects/{id}` includes `jira: {enabled, label, url, synced_at, sync_pending, error}`. (Jira replaced OpenProject on 2026-12-19.)
 
 Phase 3 additions: `GET /projects/{id}/workflow` (latest run: status, current_node, pending_interrupt, outcome, error), `POST /projects/{id}/workflow/retry` (failed → queued, continues from the checkpoint; 409 otherwise; starts a run if none), `GET /approvals?status=&type=&project_id=`, `GET /approvals/{id}`, `POST /approvals/{id}/decision` (`approve|request_changes|reject`; human approvers only; `request_changes` needs a comment; 409 if already decided or the workflow is not waiting), `GET /agents`, `GET /executions?project_id=&agent=&status=`, `GET /executions/{id}` (LLM calls, A2A task + message summaries), `GET /projects/{id}/artifacts?kind=`, `GET /artifacts/{id}`, `GET /artifacts/{id}/content`. `POST /projects` queues the lifecycle workflow and returns `X-Workflow-Run-Id` / `X-Workflow-Status-Url`. New events: `plan.applied`. A2A skill payloads: `contracts/aiep_contracts/skills.py`.
 
@@ -35,12 +35,12 @@ Phase 1 notes:
 | POST | `/projects/{id}/requirements` | member | New revision → re-plan (needs approval if past architecture) |
 | GET | `/projects/{id}/timeline` | viewer | Audit events for the project, paginated |
 
-### Tasks (mirror of OpenProject)
+### Tasks (mirror of Jira)
 | Method | Path | Role | Notes |
 |---|---|---|---|
 | GET | `/projects/{id}/tasks` | viewer | `?kind=&status=&tree=true` |
 | GET | `/tasks/{id}` | viewer | Includes dependencies, executions, PRs, test runs |
-| PATCH | `/tasks/{id}` | member | Limited fields (priority, status → `blocked`/`cancelled`). Written through to OpenProject |
+| PATCH | `/tasks/{id}` | member | Limited fields (priority, status → `blocked`/`cancelled`). Written through to Jira |
 
 ### Agents and executions
 | Method | Path | Role | Notes |
@@ -79,7 +79,7 @@ Phase 1 notes:
 | Method | Path | Role | Notes |
 |---|---|---|---|
 | POST | `/webhooks/github` | HMAC | 202 / 200 duplicate / 401 bad signature |
-| POST | `/webhooks/openproject` | HMAC | same |
+| POST | `/webhooks/jira` | HMAC | same |
 | POST | `/internal/a2a/callbacks/{a2a_task_id}` | per-task token | A2A push notifications |
 | GET | `/health/live`, `/health/ready` | none | Readiness checks DB + Redis |
 | GET | `/metrics` | internal network | Prometheus |
@@ -136,7 +136,7 @@ Published to the Redis Stream `events` (and stored in `audit_events`):
   "project_id": "…",
   "entity": {"type": "task", "id": "…"},
   "trace_id": "…",
-  "data": {"from": "in_progress", "to": "in_review", "openproject_id": 1234}
+  "data": {"from": "in_progress", "to": "in_review", "jira_key": "AIEP-12"}
 }
 ```
 
@@ -152,7 +152,7 @@ Published to the Redis Stream `events` (and stored in `audit_events`):
 - `approval.requested|decided|expired`
 - `github.branch_created|pr_opened|pr_updated|pr_merged|ci_completed`
 - `testrun.started|completed`
-- `openproject.sync_succeeded|sync_failed|drift_detected`
+- `jira.sync_succeeded|sync_failed|drift_detected`
 - `webhook.received|rejected|processed`
 - `budget.threshold_reached|exceeded`
 
@@ -164,9 +164,9 @@ Rules: the `data` schema for each `event_type@version` lives in `backend/app/eve
 |---|---|---|
 | `run_workflow_step` | `thread_id, resume_payload?` | LangGraph checkpoint + Redis lock per thread |
 | `process_webhook` | `webhook_event_id` | `webhook_events.status` transition |
-| `openproject_sync` | `audit_event_id` | `external_sync_log.idempotency_key` |
+| `jira_sync` | `audit_event_id` | `external_sync_log.idempotency_key` |
 | `relay_outbox` | — (periodic) | `audit_events.published` |
-| `reconcile` | `scope` (a2a\|github\|openproject) (periodic) | read-compare-repair |
+| `reconcile` | `scope` (a2a\|github\|jira) (periodic) | read-compare-repair |
 | `workspace_teardown` | `workspace_id` | no-op if already gone |
 
 ## 6. A2A surface (per agent)

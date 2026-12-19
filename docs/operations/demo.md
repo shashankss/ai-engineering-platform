@@ -37,7 +37,7 @@ Use the running real agents. Each step takes from seconds to a few minutes and f
 2. **Portfolio → New project**: name it, paste a short requirement, e.g. *"A tiny Python utility library for a calculator: an add function for two integers, with unit tests."*
 3. **Project page**: the workflow panel shows the stages advancing; Documents shows the analysis and SRS.
 4. **Approvals**: approve the SRS (show the acceptance criteria), then the architecture (components, data model, API, the Supervisor's review).
-5. **OpenProject** (http://localhost:8081): the epics, stories and tasks the platform created.
+5. **Jira**: the project page's *Open in Jira* link shows the epics, stories and sub-tasks the platform created (if Jira is configured, see `deploy/jira/README.md`).
 6. **Development** section on the project page / Development page: the task branch, the PR on GitHub (`aiep-sandbox`), CI failing then passing after the fix round, the bug task.
 7. **Approvals → code review**: the PR link, CI status, the Supervisor's findings and acceptance coverage → approve → the platform merges the PR (agents never merge).
 8. **Execution History**: per agent step, the LLM calls and every MCP tool call (writes, test runs, denials).

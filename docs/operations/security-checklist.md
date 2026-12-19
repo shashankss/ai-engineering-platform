@@ -26,7 +26,7 @@ Each item says how it is enforced and where it is verified. "Test" means an auto
 | 11 | HTTPS with HSTS; HTTP redirects to HTTPS | Traefik prod config | Live (TLS on the prod overlay) |
 | 12 | Security headers: CSP (API `default-src 'none'`, UI self-only), frame deny, nosniff, no-referrer, COOP/CORP, no-store | API middleware, nginx, Traefik | Test + Live |
 | 13 | Internal endpoints (agent callbacks, tool audit, metrics) unreachable from outside | Traefik `noop@internal` (418) | Live |
-| 14 | Webhooks verified (GitHub HMAC-SHA256, OpenProject HMAC), deduplicated, persisted before acknowledged | `api/v1/webhooks.py` | Test |
+| 14 | Webhooks verified (GitHub HMAC-SHA256, Jira HMAC-SHA256), deduplicated, persisted before acknowledged | `api/v1/webhooks.py` | Test |
 
 ## Agents, tools and sandboxes
 | # | Control | Enforced by | Verified |

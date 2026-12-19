@@ -15,8 +15,8 @@ x-backend-secrets: &backend-secrets
     - bootstrap_admin_password
     - service_tokens
     - agent_a2a_token
-    - openproject_api_key
-    - openproject_webhook_secret
+    - jira_api_token
+    - jira_webhook_secret
     - github_token
     - github_webhook_secret
     - mcp_token_secret
@@ -29,8 +29,8 @@ x-backend-secrets: &backend-secrets
     BOOTSTRAP_ADMIN_PASSWORD: ""
     SERVICE_TOKENS: ""
     AGENT_A2A_TOKEN: ""
-    OPENPROJECT_API_KEY: ""
-    OPENPROJECT_WEBHOOK_SECRET: ""
+    JIRA_API_TOKEN: ""
+    JIRA_WEBHOOK_SECRET: ""
     GITHUB_TOKEN: ""
     GITHUB_WEBHOOK_SECRET: ""
     MCP_TOKEN_SECRET: ""
@@ -57,8 +57,8 @@ secrets:
   service_tokens: { file: ../secrets/service_tokens }
   agent_a2a_token: { file: ../secrets/agent_a2a_token }
   openrouter_api_key: { file: ../secrets/openrouter_api_key }
-  openproject_api_key: { file: ../secrets/openproject_api_key }
-  openproject_webhook_secret: { file: ../secrets/openproject_webhook_secret }
+  jira_api_token: { file: ../secrets/jira_api_token }
+  jira_webhook_secret: { file: ../secrets/jira_webhook_secret }
   github_token: { file: ../secrets/github_token }
   github_webhook_secret: { file: ../secrets/github_webhook_secret }
   mcp_token_secret: { file: ../secrets/mcp_token_secret }

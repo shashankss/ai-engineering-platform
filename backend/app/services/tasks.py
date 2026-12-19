@@ -1,4 +1,4 @@
-"""Task use cases. Every local change marks the task for OpenProject sync in the same transaction."""
+"""Task use cases. Every local change marks the task for Jira sync in the same transaction."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from app.events.outbox import record_event
 from app.persistence.models import Task, TaskDependency
 from app.services.health import recompute_health
 
-# Which kinds may contain which (OpenProject parent/child hierarchy).
+# Which kinds may contain which (the platform hierarchy; mapped onto Jira levels by jira_sync).
 ALLOWED_PARENT: dict[TaskKind, set[TaskKind]] = {
     TaskKind.EPIC: set(),
     TaskKind.STORY: {TaskKind.EPIC},
@@ -78,7 +78,7 @@ async def create_task(
         description=description,
         priority=priority,
         status=TaskStatus.NEW,
-        openproject_sync_dirty=True,
+        jira_sync_dirty=True,
     )
     session.add(task)
     await session.flush()
@@ -122,7 +122,7 @@ async def update_task(
     if not changes:
         return task
     task.version += 1
-    task.openproject_sync_dirty = True
+    task.jira_sync_dirty = True
     record_event(
         session,
         event_type="task.updated",
@@ -166,7 +166,7 @@ async def add_dependency(
     if other.id == task.id:
         raise AppError("A task cannot depend on itself")
     if await _is_ancestor(session, task, other.id) or await _is_ancestor(session, other, task.id):
-        # OpenProject rejects these as circular; parent/child already implies ordering.
+        # Parent/child already implies ordering (and trackers reject such links as circular).
         raise AppError("A task cannot depend on its own parent or child")
     if await session.get(TaskDependency, (task.id, other.id)):
         raise Conflict("Dependency already exists")

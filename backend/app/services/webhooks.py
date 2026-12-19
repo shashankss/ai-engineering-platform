@@ -17,10 +17,10 @@ from app.domain.enums import ActorType, CIStatus, PullRequestState, WebhookSourc
 from app.domain.principal import Principal
 from app.events.outbox import record_event
 from app.integrations.github.port import CIResult, SourceControl, summarize
-from app.integrations.openproject.client import parse_work_package
+from app.integrations.jira.port import TrackerNotFound
 from app.persistence.models import GitHubRepository, PullRequest, WebhookEvent
 from app.services import development as dev_svc
-from app.services.openproject_sync import OPENPROJECT_ACTOR, OpenProjectSync
+from app.services.jira_sync import JIRA_ACTOR, JiraSync
 
 log = structlog.get_logger(__name__)
 MAX_ATTEMPTS = 5
@@ -28,7 +28,7 @@ _ALGOS = {"sha1": hashlib.sha1, "sha256": hashlib.sha256}
 
 
 def verify_signature(secret: str, body: bytes, header: str | None) -> bool:
-    """OpenProject signs with `X-OP-Signature: sha1=<hex hmac>` (sha256 also accepted). Constant-time."""
+    """`<algo>=<hex hmac>` as GitHub (X-Hub-Signature-256) and Jira (X-Hub-Signature) sign. Constant time."""
     if not secret or not header or "=" not in header:
         return False
     algo, _, given = header.partition("=")
@@ -39,19 +39,21 @@ def verify_signature(secret: str, body: bytes, header: str | None) -> bool:
     return hmac.compare_digest(expected, given.strip().lower())
 
 
-async def store_openproject_webhook(
-    session: AsyncSession, body: bytes, valid: bool
+async def store_jira_webhook(
+    session: AsyncSession, body: bytes, valid: bool, delivery_id: str | None = None
 ) -> tuple[WebhookEvent | None, bool]:
-    """Returns (event, duplicate). Invalid signatures are audited but their payload is not stored."""
-    delivery_id = hashlib.sha256(body).hexdigest()  # OpenProject sends no delivery id; the body hash dedupes
+    """Returns (event, duplicate). Invalid signatures are audited but their payload is not stored.
+
+    Deduplicated by `X-Atlassian-Webhook-Identifier` (same for retries of a delivery), else the body hash."""
+    delivery = (delivery_id or "").strip()[:200] or hashlib.sha256(body).hexdigest()
     if not valid:
         record_event(
             session,
             event_type="webhook.rejected",
-            actor=OPENPROJECT_ACTOR,
+            actor=JIRA_ACTOR,
             entity_type="webhook",
             entity_id=None,
-            data={"source": "openproject", "reason": "bad_signature", "delivery_id": delivery_id},
+            data={"source": "jira", "reason": "bad_signature", "delivery_id": delivery},
         )
         await session.commit()
         return None, False
@@ -59,10 +61,10 @@ async def store_openproject_webhook(
         payload: dict[str, Any] = json.loads(body)
     except json.JSONDecodeError:
         payload = {"_unparseable": True}
-    action = str(payload.get("action", "unknown"))[:120]
+    action = str(payload.get("webhookEvent", "unknown"))[:120]
     ev = WebhookEvent(
-        source=WebhookSource.OPENPROJECT,
-        delivery_id=delivery_id,
+        source=WebhookSource.JIRA,
+        delivery_id=delivery,
         event_type=action,
         signature_valid=True,
         payload=payload,
@@ -77,26 +79,26 @@ async def store_openproject_webhook(
     record_event(
         session,
         event_type="webhook.received",
-        actor=OPENPROJECT_ACTOR,
+        actor=JIRA_ACTOR,
         entity_type="webhook",
         entity_id=ev.id,
-        data={"source": "openproject", "action": action},
+        data={"source": "jira", "event": action},
     )
     await session.commit()
     return ev, False
 
 
-async def process_openproject_webhooks(
-    sessionmaker: async_sessionmaker[AsyncSession], sync: OpenProjectSync, limit: int = 100
+async def process_jira_webhooks(
+    sessionmaker: async_sessionmaker[AsyncSession], sync: JiraSync, limit: int = 100
 ) -> int:
-    """Apply received OpenProject webhooks. Idempotent: re-applying a state is a no-op."""
+    """Apply received Jira webhooks. Idempotent: re-applying a state is a no-op."""
     async with sessionmaker() as s:
         ids = list(
             (
                 await s.scalars(
                     select(WebhookEvent.id)
                     .where(
-                        WebhookEvent.source == WebhookSource.OPENPROJECT,
+                        WebhookEvent.source == WebhookSource.JIRA,
                         WebhookEvent.status.in_((WebhookStatus.RECEIVED, WebhookStatus.FAILED)),
                         WebhookEvent.attempts < MAX_ATTEMPTS,
                     )
@@ -119,7 +121,7 @@ async def process_openproject_webhooks(
                 record_event(
                     s,
                     event_type="webhook.processed",
-                    actor=OPENPROJECT_ACTOR,
+                    actor=JIRA_ACTOR,
                     entity_type="webhook",
                     entity_id=ev.id,
                     data={"result": result},
@@ -138,14 +140,20 @@ async def process_openproject_webhooks(
     return done
 
 
-async def _apply(s: AsyncSession, sync: OpenProjectSync, ev: WebhookEvent) -> str:
+async def _apply(s: AsyncSession, sync: JiraSync, ev: WebhookEvent) -> str:
     payload = ev.payload or {}
-    if not ev.event_type.startswith("work_package:"):
+    if ev.event_type not in ("jira:issue_created", "jira:issue_updated"):
         return f"ignored:{ev.event_type}"
-    wp_body = payload.get("work_package")
-    if not isinstance(wp_body, dict):
-        return "ignored:no_work_package"
-    return await sync.apply_remote(s, parse_work_package(wp_body))
+    issue = payload.get("issue")
+    if not isinstance(issue, dict) or not str(issue.get("id", "")).isdigit():
+        return "ignored:no_issue"
+    try:
+        # The payload is only a wake-up: read the issue as it is now (webhooks can arrive out of order, and
+        # their field format differs from the REST API's).
+        current = await sync.tracker.get_issue(int(issue["id"]))
+    except TrackerNotFound:
+        return "ignored:issue_gone"
+    return await sync.apply_remote(s, current)
 
 
 # --------------------------------------------------------------------------- GitHub (Phase 5)

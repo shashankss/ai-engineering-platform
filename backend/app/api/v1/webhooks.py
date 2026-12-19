@@ -6,20 +6,22 @@ from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 
 from app.api.deps import SessionDep, SettingsDep
-from app.services.webhooks import store_github_webhook, store_openproject_webhook, verify_signature
+from app.services.webhooks import store_github_webhook, store_jira_webhook, verify_signature
 
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 MAX_BODY = 2 * 1024 * 1024
 
 
-@router.post("/openproject", status_code=202)
-async def openproject_webhook(
+@router.post("/jira", status_code=202)
+async def jira_webhook(
     request: Request,
     session: SessionDep,
     settings: SettingsDep,
-    signature: Annotated[str | None, Header(alias="X-OP-Signature")] = None,
+    signature: Annotated[str | None, Header(alias="X-Hub-Signature")] = None,
+    delivery: Annotated[str | None, Header(alias="X-Atlassian-Webhook-Identifier")] = None,
 ) -> JSONResponse:
-    secret = settings.openproject_webhook_secret.get_secret_value()
+    """Jira Cloud admin webhook with a secret: HMAC-SHA256 in `X-Hub-Signature: sha256=<hex>`."""
+    secret = settings.jira_webhook_secret.get_secret_value()
     if not secret:
         return JSONResponse(
             {"title": "Webhook secret not configured", "status": 503},
@@ -33,8 +35,8 @@ async def openproject_webhook(
             status_code=413,
             media_type="application/problem+json",
         )
-    valid = verify_signature(secret, body, signature)
-    ev, duplicate = await store_openproject_webhook(session, body, valid)
+    valid = bool(signature and signature.startswith("sha256=")) and verify_signature(secret, body, signature)
+    ev, duplicate = await store_jira_webhook(session, body, valid, delivery)
     if not valid:
         return JSONResponse(
             {"title": "Invalid signature", "status": 401},

@@ -47,9 +47,9 @@ async def recompute_health(session: AsyncSession, project_id: uuid.UUID) -> Proj
     errors = await session.scalar(
         select(func.count())
         .select_from(Task)
-        .where(Task.project_id == project_id, Task.openproject_sync_error.is_not(None))
+        .where(Task.project_id == project_id, Task.jira_sync_error.is_not(None))
     )
-    health = classify(open_tasks or 0, blocked or 0, errors or 0, bool(project.openproject_sync_error))
+    health = classify(open_tasks or 0, blocked or 0, errors or 0, bool(project.jira_sync_error))
     if health != project.health:
         old = project.health
         project.health = health

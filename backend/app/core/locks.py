@@ -13,7 +13,7 @@ from redis.exceptions import WatchError
 @asynccontextmanager
 async def exclusive(redis: Any, name: str, ttl_seconds: int = 900) -> AsyncIterator[bool]:
     """Cluster-wide mutual exclusion. arq's `unique` only dedupes one scheduled tick; a run that outlives the
-    interval would otherwise overlap the next tick (found in the live OpenProject outage test)."""
+    interval would otherwise overlap the next tick (found in a live tracker outage test)."""
     token = secrets.token_hex(16)
     acquired = bool(await redis.set(f"lock:{name}", token, nx=True, ex=ttl_seconds))
     try:
