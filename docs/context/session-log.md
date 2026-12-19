@@ -222,3 +222,19 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
   - Then `python deploy/jira/check.py .env`. The old `openproject` container there can be stopped or removed.
 - Next: sign `docs/operations/security-checklist.md`; tenancy (Pending 4); production host/domain.
 
+## Session 4 — 2026-12-19: office machine resumed on Phase 8
+- Owner: "pull the latest code and help me with the next steps". `main` fast-forwarded 52 commits (to `878add8`); the stale local `phase-3/supervisor` branch was deleted (already in `main`).
+- The office `.env` was still at Phase 2. Claude merged it with `.env.example`; the owner then replaced it with their own `.env` (home-style, with Jira, OpenRouter and GitHub values) and set `JIRA_PROJECT_KEY=KAN`. Old office `.env` kept outside the repo at `~/aiep-env-backups/office.env.bak-2026-12-19`.
+- The old office database (Phase 2 schema, 11 projects) did not match the new `.env` passwords. The owner chose a **fresh database**: the `aiep_pgdata` volume was removed after a `pg_dump` to `backups/office-pre-phase8-20261219/platform.dump` (git-ignored). `deploy/backup/backup.py` cannot back up a pre-0003 schema (it counts tables that do not exist yet).
+- Created venvs for `agents/`, `mcp/`, `sandbox/`; added `contracts` to the `backend/` venv.
+- Results on this machine:
+  - full dev stack up, all containers healthy, DB at 0007; `deploy/smoke.sh` OK (run it with `BASE_URL=http://127.0.0.1:8080`: the script reads `BASE_URL`, and `localhost:80` is another service here);
+  - `deploy/jira/check.py .env`: RESULT OK (KAN, team-managed);
+  - unit tests: backend 224 passed / 5 skipped, agents 89 / 2, mcp 60 / 1, sandbox 30.
+- Note: a `bash -x` trace of `smoke.sh` printed local `.env` secrets into the session transcript (not sent anywhere). Rotate `JWT_SECRET`, `PLATFORM_ENCRYPTION_KEY`, `BOOTSTRAP_ADMIN_PASSWORD`, `POSTGRES_PASSWORD` and the S3 keys if that matters. Never trace scripts that source `.env`.
+- Left in place: the unused `openproject/openproject:15` image and the `aiep_opdata` / `aiep_oppgdata` volumes.
+
+### Where to pick up next
+1. Optional on this machine: `deploy/e2e/jira_two_way.py` (creates demo issues in KAN) and the live agent tests with the OpenRouter key.
+2. Still open: sign `docs/operations/security-checklist.md`; tenancy (Pending 4); production host/domain.
+
