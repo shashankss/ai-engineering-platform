@@ -1,6 +1,6 @@
 #!/usr/bin/env python
-# Usage (repo root, stack up, OpenProject bootstrapped): python deploy/e2e/phase3_lifecycle.py .env [--restart-worker]
-"""Live Phase 3 check: requirement -> Supervisor (A2A) -> SRS artifact -> human approval -> OpenProject WP tree.
+# Usage (repo root, stack up, Jira configured in .env): python deploy/e2e/phase3_lifecycle.py .env [--restart-worker]
+"""Live Phase 3 check: requirement -> Supervisor (A2A) -> SRS artifact -> human approval -> Jira issue tree.
 
 Works against the real supervisor-agent (free OpenRouter models) or deploy/e2e/stub_supervisor.py.
 --restart-worker restarts the worker while the run waits for approval, proving the PostgreSQL checkpoint
@@ -17,8 +17,8 @@ import httpx
 env = dict(re.findall(r"^([A-Z_]+)=(.*)$", open(sys.argv[1], encoding="utf-8").read(), re.M))
 RESTART = "--restart-worker" in sys.argv
 P = "http://127.0.0.1:8080/api/v1"
-OP = "http://localhost:8081/api/v3"
-opauth = ("apikey", env["OPENPROJECT_API_KEY"])
+J = env["JIRA_URL"].rstrip("/") + "/rest/api/3"
+jauth = (env["JIRA_EMAIL"], env["JIRA_API_TOKEN"])
 COMPOSE = ["docker", "compose", "-f", "deploy/docker-compose.yml", "--env-file", sys.argv[1]]
 REQUIREMENT = (
     "Build a web to-do application for small teams. Members create tasks with a title, description and due "
@@ -70,7 +70,7 @@ with httpx.Client(timeout=30) as c:
         subprocess.run([*COMPOSE, "restart", "worker"], check=True, capture_output=True)
         print("  ok  worker restarted")
 
-    print("3. human approval -> plan -> OpenProject")
+    print("3. human approval -> plan -> Jira")
     d = c.post(f"{P}/approvals/{approval['id']}/decision", headers=h, json={"decision": "approve", "comment": "LGTM"})
     assert d.status_code == 200, d.text
     w = wait(stopped, "workflow completed")
@@ -80,25 +80,26 @@ with httpx.Client(timeout=30) as c:
     kinds = {k: sum(t["kind"] == k for t in tasks) for k in ("epic", "story", "task")}
     print(f"  ok  {len(tasks)} platform tasks {kinds}, {len(board['dependencies'])} dependencies")
 
-    def op_linked():
+    def labelled():
         p = c.get(f"{P}/projects/{pid}", headers=h).json()
-        return p["openproject"]["project_id"]
+        return p["jira"]["label"]
 
-    op_id = wait(op_linked, "project created in OpenProject", timeout=120)
+    label = wait(labelled, "project linked to Jira", timeout=120)
     wait(
-        lambda: all(t["openproject_id"] and not t["openproject_sync_dirty"] for t in c.get(f"{P}/projects/{pid}/tasks", headers=h).json()["tasks"]),
-        "all tasks pushed to OpenProject",
-        timeout=180,
+        lambda: all(t["jira_issue_id"] and not t["jira_sync_dirty"] for t in c.get(f"{P}/projects/{pid}/tasks", headers=h).json()["tasks"]),
+        "all tasks pushed to Jira",
+        timeout=300,
     )
-    wps = c.get(f"{OP}/projects/{op_id}/work_packages", params={"pageSize": 200, "filters": "[]"}, auth=opauth).json()["_embedded"]["elements"]
-    types = sorted(wp["_links"]["type"]["title"] for wp in wps)
-    parents = sum(1 for wp in wps if wp["_links"].get("parent", {}).get("href"))
-    print(f"  ok  OpenProject has {len(wps)} work packages, {parents} with a parent; types {types}")
-    assert len(wps) == len(tasks), (len(wps), len(tasks))
+    jql = f'project = "{env["JIRA_PROJECT_KEY"]}" AND labels = "{label}"'
+    issues = c.post(f"{J}/search/jql", auth=jauth, json={"jql": jql, "fields": ["issuetype", "parent"], "maxResults": 100}).json()["issues"]
+    types = sorted(i["fields"]["issuetype"]["name"] for i in issues)
+    parents = sum(1 for i in issues if i["fields"].get("parent"))
+    print(f"  ok  Jira has {len(issues)} issues, {parents} with a parent; types {types}")
+    assert len(issues) == len(tasks), (len(issues), len(tasks))
 
     execs = c.get(f"{P}/executions?project_id={pid}", headers=h).json()
     tokens = sum(e["prompt_tokens"] + e["completion_tokens"] for e in execs)
     cost = sum(float(e["cost_usd"]) for e in execs)
     print(f"  ok  {len(execs)} executions recorded: {[e['skill'] for e in execs]}, models {sorted({e['model'] for e in execs})}")
     print(f"  ok  usage recorded: {tokens} tokens, ${cost:.4f}; project spent {c.get(f'{P}/projects/{pid}', headers=h).json()['spent_usd']}")
-    print(f"PHASE 3 LIFECYCLE OK  project {pid}  OpenProject project {op_id}")
+    print(f"PHASE 3 LIFECYCLE OK  project {pid}  Jira label {label}")

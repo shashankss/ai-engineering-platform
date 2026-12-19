@@ -11,7 +11,6 @@ x-backend: &backend
   environment:
     DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
     REDIS_URL: redis://redis:6379/0
-    OPENPROJECT_URL: http://openproject:80
     ARTIFACTS_DIR: /data/artifacts
   volumes: ["artifacts:/data/artifacts"]
   networks: [core]
@@ -29,8 +28,6 @@ volumes:
   pgdata: {}
   redisdata: {}
   miniodata: {}
-  opdata: {}
-  oppgdata: {}
   workspaces: { name: aiep_workspaces }   # one sub-directory per workspace; sandboxes mount only theirs
   gitdirs: {}                              # git metadata, mounted only in the MCP gateway
   prometheusdata: {}
@@ -121,28 +118,6 @@ services:
     volumes: ["miniodata:/data"]
     networks: [core]
     restart: unless-stopped
-
-  # ---------------------------------------------------------------- Phase 2: bundled OpenProject
-  # One-time setup (bot user, API key, webhook): deploy/openproject/README.md
-  openproject:
-    image: openproject/openproject:15
-    environment:
-      OPENPROJECT_SECRET_KEY_BASE: ${OPENPROJECT_SECRET_KEY_BASE}
-      OPENPROJECT_HOST__NAME: localhost:${OPENPROJECT_PORT:-8081}
-      OPENPROJECT_ADDITIONAL__HOST__NAMES: '["openproject"]'   # API calls from the worker use this host
-      OPENPROJECT_HTTPS: "false"
-      OPENPROJECT_DEFAULT__LANGUAGE: en
-    ports: ["${OPENPROJECT_PORT:-8081}:80"]
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:80/health_checks/default || exit 1"]
-      interval: 30s
-      start_period: 300s
-      retries: 10
-    volumes:
-      - opdata:/var/openproject/assets
-      - oppgdata:/var/openproject/pgdata
-    networks: [core]
 
   # ---------------------------------------------------------------- Phase 3: Supervisor agent (A2A)
   supervisor-agent:

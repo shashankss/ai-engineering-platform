@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # Usage (repo root, stack up, GITHUB_TOKEN set, stub agents running: see stub_agents.py):
 #   python deploy/e2e/phase5_development.py .env
-"""Phase 5 exit criterion, live: one OpenProject task becomes a real PR with passing CI on the test repo, and
+"""Phase 5 exit criterion, live: one platform task becomes a real PR with passing CI on the test repo, and
 every tool call is audited.
 
 SRS and architecture approvals are given by this script (as a person would in the UI). The PR is left open

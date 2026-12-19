@@ -62,7 +62,7 @@ export const api = {
     request<Task>(`/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify(body), headers: { "If-Match": String(task.version) } }),
   addDependency: (taskId: string, dependsOn: string, relation: "blocks" | "follows" = "blocks") =>
     request<Dependency>(`/tasks/${taskId}/dependencies`, { method: "POST", body: JSON.stringify({ depends_on_task_id: dependsOn, relation }) }),
-  syncNow: (projectId: string) => request<{ status: string }>(`/projects/${projectId}/openproject/sync`, { method: "POST" }),
+  syncNow: (projectId: string) => request<{ status: string }>(`/projects/${projectId}/jira/sync`, { method: "POST" }),
   workflow: (projectId: string) => request<WorkflowRun | null>(`/projects/${projectId}/workflow`),
   retryWorkflow: (projectId: string) => request<WorkflowRun>(`/projects/${projectId}/workflow/retry`, { method: "POST" }),
   approvals: (params: { status?: string; project_id?: string } = {}) => {

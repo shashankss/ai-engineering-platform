@@ -13,7 +13,7 @@ const routes: Record<string, () => Promise<Response>> = {
   "POST /api/v1/auth/login": () => json({ access_token: "t", token_type: "bearer", expires_in: 3600 }),
   "GET /api/v1/auth/me": () => json({ id: "u1", email: "a@b.c", display_name: "Ada", role: "admin" }),
   "GET /api/v1/analytics/overview": () => json({ projects_by_status: { draft: 2, completed: 1 }, projects_by_health: {}, pending_approvals: 3, blocked_tasks: 0, active_executions: 0 }),
-  "GET /api/v1/projects?": () => json({ items: [{ id: "p1", slug: "todo", name: "Todo App", description: null, status: "draft", health: "green", owner_id: "u1", openproject_id: null, budget_usd: "25.00", spent_usd: "0.00", version: 1, created_at: "2026-12-18T10:00:00Z", updated_at: "2026-12-18T10:00:00Z" }], next_cursor: null }),
+  "GET /api/v1/projects?": () => json({ items: [{ id: "p1", slug: "todo", name: "Todo App", description: null, status: "draft", health: "green", owner_id: "u1", jira_label: null, budget_usd: "25.00", spent_usd: "0.00", version: 1, created_at: "2026-12-18T10:00:00Z", updated_at: "2026-12-18T10:00:00Z" }], next_cursor: null }),
 };
 
 beforeEach(() => {

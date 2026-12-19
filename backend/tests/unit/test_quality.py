@@ -210,7 +210,7 @@ async def test_ci_failure_becomes_a_bug_and_a_fix_round(q: Dev) -> None:
         bug = await s.scalar(select(Task).where(Task.kind == TaskKind.BUG))
         assert bug is not None
         assert bug.status == TaskStatus.IN_PROGRESS
-        assert bug.openproject_sync_dirty  # goes to OpenProject as a Bug
+        assert bug.jira_sync_dirty  # goes to Jira (a sub-task of the story)
         parent = await s.get(Task, bug.parent_id)
         assert parent is not None
         assert parent.title == "Task schema"

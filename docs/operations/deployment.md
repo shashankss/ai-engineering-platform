@@ -13,7 +13,7 @@ How to run the AI Engineering Platform on one Linux host with Docker Compose, in
 
 1. `cp .env.example .env` and edit the **non-secret** settings:
    - `PUBLIC_HOST`, `ACME_EMAIL`, `PUBLIC_BASE_URL=https://<host>`
-   - `GITHUB_DEFAULT_REPO`, `BOOTSTRAP_ADMIN_EMAIL`, `OPENPROJECT_*` URLs
+   - `GITHUB_DEFAULT_REPO`, `BOOTSTRAP_ADMIN_EMAIL`, `JIRA_URL`, `JIRA_EMAIL`, `JIRA_PROJECT_KEY`
    - optional: `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_ROLE_CLAIM`, `OIDC_ROLE_MAP` (SSO); `NOTIFY_WEBHOOK_URL`
    - limits: `AGENT_MAX_INFLIGHT`, `REWORK_MAX_ATTEMPTS`, `APPROVAL_TTL_HOURS`
 2. Leave every secret in `.env` empty. Create the secret files instead:
@@ -23,7 +23,7 @@ How to run the AI Engineering Platform on one Linux host with Docker Compose, in
    Then write the externally issued secrets into their files (no trailing newline needed):
    - `secrets/openrouter_api_key`: OpenRouter key (free models need "free endpoints" enabled in OpenRouter privacy settings)
    - `secrets/github_token`: fine-grained PAT for the agents' repository. Repository permissions: Contents and Pull requests read/write; Commit statuses read/write; Checks, Actions, Metadata read; Webhooks read/write
-   - `secrets/openproject_api_key`: written by `deploy/openproject/bootstrap.sh`, or copied from your OpenProject bot user
+   - `secrets/jira_api_token`: the Jira bot account's classic API token (`--from-env` copies `JIRA_API_TOKEN`)
    - SSO only: `secrets/oidc_client_secret` (leave it empty for a public client using PKCE only)
 3. `secrets/` is git-ignored. Keep a copy in your password manager or vault; the files are the only place the values exist.
 
@@ -32,7 +32,7 @@ How to run the AI Engineering Platform on one Linux host with Docker Compose, in
 ```bash
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.prod.yml --env-file .env up -d --build
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.prod.yml --env-file .env --profile monitoring up -d   # optional
-bash deploy/openproject/bootstrap.sh     # once: OpenProject bot user, API key, webhook
+backend/.venv/bin/python deploy/jira/check.py .env   # once: verify the Jira settings (read-only)
 ```
 
 Check: `https://<host>/api/v1/health/ready` answers `{"status":"ok"}`; sign in as the bootstrap admin (password in `secrets/bootstrap_admin_password`) and change it, or sign in with SSO.

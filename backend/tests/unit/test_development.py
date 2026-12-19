@@ -67,7 +67,7 @@ async def test_task_becomes_a_pr_and_waits_for_ci(dev: Dev) -> None:
         task = await s.scalar(select(Task).where(Task.title == "Task schema"))
         assert task is not None
         assert (task.status, task.assigned_agent) == (TaskStatus.IN_PROGRESS, "engineering-agent")
-        assert task.openproject_sync_dirty  # status change goes to OpenProject
+        assert task.jira_sync_dirty  # status change goes to Jira
 
     # stages 9-10: implement, tests, PR, each with a tool token minted for its own execution
     for skill in (SKILL_IMPLEMENT, SKILL_TESTS, SKILL_PR):

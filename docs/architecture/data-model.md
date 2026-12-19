@@ -5,7 +5,7 @@ Status: **Implemented (Phase 1)**: `backend/app/persistence/models.py`, migratio
 ## Conventions
 - PKs are `uuid` (v7, time-ordered). Timestamps are `timestamptz` (`created_at`, `updated_at`).
 - Enums are Postgres `text` + `CHECK` constraints (easier migrations than native enums).
-- External IDs are kept in dedicated columns (`openproject_id`, `github_*`) with partial unique indexes.
+- External IDs are kept in dedicated columns (`jira_issue_id`, `jira_label`, `github_*`) with partial unique indexes.
 - Large content is **never** stored inline. `artifacts` holds object-store URIs. Code lives in GitHub.
 - `audit_events` is append-only: a DB role without UPDATE/DELETE, plus a trigger that rejects changes.
 - Mutable rows have optimistic concurrency via `version int`.
@@ -54,7 +54,7 @@ erDiagram
     text status "draft|planning|architecture|development|qa|release|completed|cancelled|blocked"
     text health "green|amber|red"
     uuid owner_id FK
-    int openproject_id UK "nullable"
+    string jira_label UK "nullable"
     numeric budget_usd
     numeric spent_usd
     int version
@@ -77,8 +77,8 @@ erDiagram
     text status "new|ready|in_progress|in_review|blocked|done|cancelled"
     text priority "low|normal|high|critical"
     text assigned_agent "nullable (skill/agent name)"
-    int openproject_id UK "nullable"
-    int openproject_lock_version
+    bigint jira_issue_id UK "nullable"
+    string jira_issue_key
     timestamptz synced_at
     int version
   }
@@ -86,7 +86,7 @@ erDiagram
     uuid task_id PK,FK
     uuid depends_on_task_id PK,FK
     text relation "blocks|follows"
-    int openproject_relation_id
+    bigint jira_link_id
   }
   agent_definitions {
     uuid id PK
@@ -243,7 +243,7 @@ erDiagram
   }
   webhook_events {
     uuid id PK
-    text source "github|openproject"
+    text source "github|jira"
     text delivery_id
     text event_type
     bool signature_valid
@@ -255,7 +255,7 @@ erDiagram
   }
   external_sync_log {
     uuid id PK
-    text system "openproject|github"
+    text system "jira|github"
     text idempotency_key UK
     text operation
     text external_id
@@ -271,7 +271,7 @@ LangGraph checkpoint tables (`checkpoints`, `checkpoint_blobs`, `checkpoint_writ
 | Table | Index | Purpose |
 |---|---|---|
 | projects | `(status)`, `(owner_id)` | Portfolio filters |
-| tasks | `(project_id, status)`, `(parent_id)`, unique partial `(openproject_id) WHERE openproject_id IS NOT NULL` | Workspace, sync |
+| tasks | `(project_id, status)`, `(parent_id)`, unique partial `(jira_issue_id) WHERE jira_issue_id IS NOT NULL` | Workspace, sync |
 | task_dependencies | `(depends_on_task_id)` | "What does finishing X unblock" |
 | agent_executions | `(project_id, started_at)`, `(agent_id, status)`, `(task_id)`, partial `(status) WHERE status IN ('queued','running','waiting')` | Control center, history |
 | llm_calls | `(execution_id)`, `(model, created_at)` | Cost analytics |

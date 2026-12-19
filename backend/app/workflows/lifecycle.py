@@ -416,22 +416,23 @@ def route_after_approval(state: LifecycleState) -> Literal["op_project", "srs", 
 
 
 async def op_project(state: LifecycleState, runtime: Runtime[WorkflowDeps]) -> LifecycleState:
-    """Stage 3: make sure the project exists in OpenProject. The sync worker creates it (idempotently, with
-    duplicate protection) from the row-level outbox; this node only marks it for push."""
+    """Stage 3: link the project to Jira (its label in the platform's Jira project). The sync worker does it
+    from the row-level outbox; this node only marks it for push. (Node name kept from the OpenProject era:
+    LangGraph checkpoints refer to it.)"""
     deps = runtime.context
     project_id, _ = _ids(state)
     async with deps.sessionmaker() as s, s.begin():
         await _enter(s, state, "op_project")
         project = await s.get(Project, project_id, with_for_update=True)
         assert project is not None
-        if project.openproject_id is None:
-            project.openproject_sync_dirty = True
+        if project.jira_label is None:
+            project.jira_sync_dirty = True
     return {}
 
 
 async def plan(state: LifecycleState, runtime: Runtime[WorkflowDeps]) -> LifecycleState:
     """Stage 4: the Supervisor decomposes the SRS into epics/stories/tasks; we create them (synced to
-    OpenProject by the worker). Guarded by a `plan.applied` marker written in the same transaction."""
+    Jira by the worker). Guarded by a `plan.applied` marker written in the same transaction."""
     deps = runtime.context
     project_id, run_id = _ids(state)
     await _mark(deps, state, "plan")

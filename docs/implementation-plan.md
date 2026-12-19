@@ -17,7 +17,7 @@ Each phase ends with: tests run → results logged in `docs/progress.md` → nex
 - **Tests:** unit (config, redaction, RBAC, outbox), DB integration (testcontainers or Compose Postgres), migration up/down, API contract tests.
 - **Exit:** `docker compose up` gives a healthy stack, login works, and creating an empty project emits an SSE event.
 
-## Phase 2 — OpenProject integration 🟡 (code complete; live OpenProject test pending Docker)
+## Phase 2 — OpenProject integration ✅ (superseded by Phase 8: Jira Cloud replaced OpenProject on 2026-12-19)
 1. `ProjectTracker` port + `OpenProjectClient` (HAL parsing, lockVersion retries, type/status discovery, status map config).
 2. Outbox-driven sync worker with an idempotency log. Inbound webhook with HMAC. Reconciler.
 3. OpenProject service in Compose (bot user + API key bootstrap documented).
@@ -69,6 +69,14 @@ _Status (2026-12-19): built on `phase-7/production`; restore drill and 3 concurr
 - Monitoring stack (Prometheus, Grafana, Loki/Tempo), alerts.
 - Deployment and operations docs. Hardening review.
 - **Exit:** restore drill passes, 3 concurrent projects complete, and the security checklist is signed off.
+
+## Phase 8 — Jira Cloud replaces OpenProject
+_Status (2026-12-19): built on `phase-8/jira`; **exit criterion met**: `jira_two_way.py` passed against the owner's Jira project `KAN`. See docs/progress.md._
+- `IssueTracker` port + `JiraClient` (REST v3, ADF, transitions, issue links, enhanced JQL search, retries).
+- `JiraSync`: one Jira project, a label per platform project, hierarchy mapped onto Epic / standard / Sub-task, duplicate-safe creates, transitions with fallbacks, reconcile every minute, optional signed webhooks.
+- Migration 0007 (columns, enum values), API/UI renamed (`jira` block, `/jira/sync`, `/webhooks/jira`, issue keys on the board), OpenProject container and scripts removed.
+- `deploy/jira/README.md` (setup), `deploy/jira/check.py` (read-only config check), `deploy/e2e/jira_two_way.py`, `tests/integration/test_jira_live.py`.
+- **Exit:** `jira_two_way.py` passes against the owner's Jira project (hierarchy, labels, link, transitions both ways, import, no duplicates).
 
 ## Initial implementation tasks (Phase 1 backlog)
 1. `chore`: repo scaffold, tooling, pre-commit, CI workflow.

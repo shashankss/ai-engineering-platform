@@ -43,7 +43,7 @@ class ToolAccess(BaseModel):
 
 
 class TaskBrief(BaseModel):
-    """The OpenProject task to implement, as the platform knows it."""
+    """The task to implement, as the platform knows it."""
 
     task_id: str
     ref: str = Field(default="", max_length=40, description="Plan reference, e.g. T-1.1.2")

@@ -13,7 +13,7 @@ what it has produced, and what needs a human.
 
 | Concern | Authoritative system | Platform keeps |
 |---|---|---|
-| Projects, work packages, lifecycle status | **OpenProject** | Mirror rows + `openproject_id` external IDs, sync cursor |
+| Projects, issues, lifecycle status | **Jira Cloud** (one project; a label per platform project) | Mirror rows + `jira_issue_id`/`jira_label`, reconcile cursor |
 | Source code, branches, PRs, CI results | **GitHub** | Repo/branch/PR/check references, webhook log |
 | Agent executions, A2A tasks, approvals, audit, costs | **PostgreSQL** (platform) | Full record |
 | Workflow state | **PostgreSQL** (LangGraph checkpointer) | Checkpoints per thread |
@@ -38,7 +38,7 @@ flowchart LR
   eng -->|MCP| mcp[MCP Tool Servers<br/>fs / terminal / github]
   mcp --> sandbox[Sandbox Workspaces]
   mcp --> github[(GitHub)]
-  worker --> op[(OpenProject)]
+  worker --> jira[(Jira Cloud)]
   github -->|webhooks| api
   worker --> minio[(Object Storage)]
 ```
@@ -50,7 +50,7 @@ flowchart LR
 | `traefik` | Traefik v3 | TLS, routing, rate limits, and forward-auth for the UI and API | Business logic |
 | `frontend` | React + TS + Vite | The 7 command-center modules. Live updates over SSE | Talk to external systems directly |
 | `api` | FastAPI + Pydantic | REST `/api/v1`, auth, approvals (human-only), webhook intake (verify → persist → enqueue), SSE event stream | Run LLM calls or long tasks |
-| `worker` | Python, arq on Redis + LangGraph | Runs lifecycle graphs, OpenProject sync, webhook processors, retries, reconciler | Serve HTTP to users |
+| `worker` | Python, arq on Redis + LangGraph | Runs lifecycle graphs, Jira sync, webhook processors, retries, reconciler | Serve HTTP to users |
 | `supervisor-agent` | Python A2A server | SRS, acceptance criteria, WBS, validation, review, and correction requests. OpenAI model via OpenRouter | Get write access to repos or the sandbox |
 | `engineering-agent` | Python A2A server | Architecture, schema, API specs, code, tests, debugging, PRs. Claude model via OpenRouter. Uses MCP tools | Approve anything. Merge to protected branches |
 | `mcp-gateway` | MCP servers (fs, terminal, github) | Tool execution scoped to a workspace. Policy check on every call | Run outside the sandbox scope |
@@ -58,7 +58,6 @@ flowchart LR
 | `postgres` | PostgreSQL 16 | Platform data + LangGraph checkpoints | Store large files |
 | `redis` | Redis 7 | Job queue, event streams (`Redis Streams`), locks, rate-limit buckets | Act as the durable source of truth |
 | `minio` | MinIO | Versioned artifact storage | — |
-| `openproject` | OpenProject (official image) | Project and task system of record | — |
 
 ### Why the agents are separate services
 - Each agent has its own A2A endpoint and Agent Card, so it can be discovered and swapped independently. Adding QA, Security, DevOps or Documentation agents means adding a new service with a new card. The orchestrator stays unchanged.
@@ -104,8 +103,8 @@ stateDiagram-v2
   [*] --> intake: 1 requirement submitted
   intake --> srs: 2 Supervisor: SRS + acceptance criteria
   srs --> srs_approval: HITL (optional, policy)
-  srs_approval --> op_project: 3 create OpenProject project
-  op_project --> plan: 4 epics/stories/tasks/deps → OpenProject
+  srs_approval --> op_project: 3 link project to Jira (label)
+  op_project --> plan: 4 epics/stories/tasks/deps → Jira
   plan --> arch: 5 dispatch architecture.design → Claude
   arch --> arch_validate: 6 docs, schema, API spec artifacts
   arch_validate --> arch: issues found (≤ N loops)
@@ -127,22 +126,22 @@ stateDiagram-v2
   }
   dev_loop --> release_approval: all tasks done
   release_approval --> deploy_prep: 16 HITL release + deployment
-  deploy_prep --> close: 17 update OpenProject, archive artifacts
+  deploy_prep --> close: 17 update Jira, archive artifacts
   close --> [*]
 ```
 
 ### Execution semantics
 - **Long-running steps never block a node.** A node submits an A2A task and then calls `interrupt()` while it waits for an external event (A2A task completed, webhook, approval). The event handler resumes the thread with `Command(resume=payload)`.
 - **Human-in-the-loop:** approval nodes create an `approvals` row and interrupt. Only `POST /api/v1/approvals/{id}/decision` from an authenticated human with the right role can resume them.
-- **Retries:** each node has a retry policy (exponential backoff with jitter, max attempts per error class). Provider errors (429/5xx), A2A transport errors and GitHub/OpenProject 5xx are retried. Validation and policy errors are not.
+- **Retries:** each node has a retry policy (exponential backoff with jitter, max attempts per error class). Provider errors (429/5xx), A2A transport errors and GitHub/Jira 5xx are retried. Validation and policy errors are not.
 - **Bounded loops:** architecture revision ≤ 3, rework per task ≤ 5 (configurable). After the limit the workflow escalates to a human (`blocked` + approval of type `intervention`).
-- **Recovery:** on worker restart, the reconciler finds threads with pending interrupts and checks the A2A task state and GitHub/OpenProject state, so missed events cannot leave work hanging. Every external side effect is idempotent (see integration design §7).
+- **Recovery:** on worker restart, the reconciler finds threads with pending interrupts and checks the A2A task state and GitHub/Jira state, so missed events cannot leave work hanging. Every external side effect is idempotent (see integration design §7).
 - **Cancellation and pause:** users can pause or cancel a project. The graph checks a cancel flag between nodes and sends A2A `tasks/cancel` to running agent tasks.
 
 ## 7. Event backbone
 
 - Domain events (`project.created`, `task.status_changed`, `agent.execution.started`, `approval.requested`, …) are written to `audit_events` **in the same DB transaction** as the state change (transactional outbox). An outbox relay then publishes them to Redis Stream `events`.
-- Consumers: the SSE fan-out in `api`, the OpenProject sync, and metrics. Consumers are idempotent by `event_id`.
+- Consumers: the SSE fan-out in `api`, the Jira sync, and metrics. Consumers are idempotent by `event_id`.
 - Envelope and catalogue: see `api-contracts.md` §4.
 
 ## 8. Observability
@@ -166,7 +165,7 @@ stateDiagram-v2
 | Risk | Mitigation |
 |---|---|
 | A2A / MCP SDK churn | Thin internal ports (`A2AClient`, `ToolGateway`) with adapters. Contract tests |
-| OpenProject ↔ platform drift | Outbox-driven writes, periodic reconcile by `lockVersion`/`updatedAt`, OpenProject wins |
+| Jira ↔ platform drift | Outbox-driven writes, reconcile every minute by `updated`, Jira wins unless a local change is pending |
 | Runaway cost | Per-project token/cost budgets checked before each LLM call. Hard stop → intervention approval |
 | Prompt injection from repo content | Untrusted-data framing, tool policy gate, no privileged tools for the Supervisor, human approvals |
 | Sandbox escape | Rootless runtime, no socket, gVisor optional in Phase 7, egress allow-list |

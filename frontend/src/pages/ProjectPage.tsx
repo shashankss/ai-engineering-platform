@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 import { api } from "../api/client";
+import type { ProjectDetail } from "../api/types";
 import { Badge } from "../components/Badge";
 import { DevelopmentPanel } from "../components/DevelopmentPanel";
 import { ProjectDocuments } from "../components/ProjectDocuments";
@@ -42,7 +43,7 @@ export function ProjectPage() {
       <section className="card">
         <div className="page-head">
           <h2>Epics and tasks</h2>
-          <OpenProjectStatus op={p.openproject} onSync={() => sync.mutate()} syncing={sync.isPending} />
+          <JiraStatus jira={p.jira} onSync={() => sync.mutate()} syncing={sync.isPending} />
         </div>
         <TaskBoard projectId={id} />
       </section>
@@ -58,18 +59,18 @@ export function ProjectPage() {
   );
 }
 
-function OpenProjectStatus({ op, onSync, syncing }: {
-  op: { enabled: boolean; url: string | null; synced_at: string | null; sync_pending: boolean; error: string | null };
+function JiraStatus({ jira, onSync, syncing }: {
+  jira: ProjectDetail["jira"];
   onSync: () => void; syncing: boolean;
 }) {
-  if (!op.enabled) return <small className="muted">OpenProject sync not configured</small>;
+  if (!jira.enabled) return <small className="muted">Jira sync not configured</small>;
   return (
     <span className="op-status">
-      {op.error ? <span className="error" title={op.error}>OpenProject: sync error</span>
-        : op.sync_pending ? <span className="muted">OpenProject: sync pending…</span>
-        : op.url ? <a href={op.url} target="_blank" rel="noreferrer">Open in OpenProject</a>
-        : <span className="muted">OpenProject: not linked</span>}
-      {op.synced_at && <small className="muted"> · synced {new Date(op.synced_at).toLocaleTimeString()}</small>}
+      {jira.error ? <span className="error" title={jira.error}>Jira: sync error</span>
+        : jira.sync_pending ? <span className="muted">Jira: sync pending…</span>
+        : jira.url ? <a href={jira.url} target="_blank" rel="noreferrer">Open in Jira{jira.label ? ` (${jira.label})` : ""}</a>
+        : <span className="muted">Jira: not linked</span>}
+      {jira.synced_at && <small className="muted"> · synced {new Date(jira.synced_at).toLocaleTimeString()}</small>}
       <button className="secondary" onClick={onSync} disabled={syncing}>Sync now</button>
     </span>
   );

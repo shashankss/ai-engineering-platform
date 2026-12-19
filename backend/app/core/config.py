@@ -63,14 +63,17 @@ class Settings(BaseSettings):
     # Service (agent/worker) tokens: comma separated "name:token" pairs.
     service_tokens: SecretStr = SecretStr("")
 
-    # OpenProject (system of record for tasks). Sync is disabled when URL or API key is empty.
-    openproject_url: str = ""
-    openproject_public_url: str = ""
-    openproject_api_key: SecretStr = SecretStr("")
-    openproject_webhook_secret: SecretStr = SecretStr("")
-    openproject_status_map: dict[str, str] = Field(default_factory=dict)
-    openproject_type_map: dict[str, str] = Field(default_factory=dict)
-    openproject_priority_map: dict[str, str] = Field(default_factory=dict)
+    # Jira Cloud (system of record for tasks). One Jira project for the platform; each platform project is a
+    # label. Sync is disabled unless URL, email, API token and project key are all set.
+    jira_url: str = ""  # https://<site>.atlassian.net
+    jira_email: str = ""  # the bot account the API token belongs to
+    jira_api_token: SecretStr = SecretStr("")
+    jira_project_key: str = ""
+    jira_webhook_secret: SecretStr = SecretStr("")
+    jira_link_type: str = "Blocks"
+    jira_status_map: dict[str, str] = Field(default_factory=dict)
+    jira_type_map: dict[str, str] = Field(default_factory=dict)
+    jira_priority_map: dict[str, str] = Field(default_factory=dict)
 
     # LLM models (OpenRouter) are used by the agent services, not by the platform. The platform keeps the
     # names only to show them in the Agent Control Center; the OpenRouter key is listed so it is redacted.
@@ -203,16 +206,21 @@ class Settings(BaseSettings):
         )
 
     @property
-    def openproject_enabled(self) -> bool:
-        return bool(self.openproject_url and self.openproject_api_key.get_secret_value())
+    def jira_enabled(self) -> bool:
+        return bool(
+            self.jira_url
+            and self.jira_email
+            and self.jira_project_key
+            and self.jira_api_token.get_secret_value()
+        )
 
     def secret_values(self) -> list[str]:
         """Concrete secret values to scrub from logs."""
         vals = [
             self.jwt_secret.get_secret_value(),
             *self.parsed_service_tokens().keys(),
-            self.openproject_api_key.get_secret_value(),
-            self.openproject_webhook_secret.get_secret_value(),
+            self.jira_api_token.get_secret_value(),
+            self.jira_webhook_secret.get_secret_value(),
             self.openrouter_api_key.get_secret_value(),
             self.agent_a2a_token.get_secret_value(),
             self.github_token.get_secret_value(),

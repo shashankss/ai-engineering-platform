@@ -8,7 +8,7 @@ const STAGES: { node: string; label: string }[] = [
   { node: "analyze", label: "Analysis" },
   { node: "srs", label: "SRS" },
   { node: "srs_approval", label: "SRS approval" },
-  { node: "op_project", label: "OpenProject" },
+  { node: "op_project", label: "Jira" },
   { node: "plan", label: "Plan" },
   { node: "arch", label: "Architecture" },
   { node: "schema", label: "Data model" },

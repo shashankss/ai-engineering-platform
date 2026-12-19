@@ -91,6 +91,14 @@ Format: date, decision, why. Add new entries at the bottom of each section.
 | 2026-12-19 | Tracing: OpenTelemetry over OTLP/HTTP to Tempo (monitoring profile); metrics stay DB-derived | No collector to run; traces optional |
 | 2026-12-19 | Backups: logical pg_dump + artifacts tarball + manifest, verified by a restore drill; WAL archiving for PITR | Restorable and provable without stopping the platform |
 | 2026-12-19 | Concurrency: per-agent in-flight limit with first-come-first-served waiting (interrupt `agent_busy`), recovery sweep for missed wake-ups; awaited rows locked before a run records its interrupt | Fair sharing across projects; found and fixed a real race live |
+| 2026-12-19 | **Jira Cloud replaces OpenProject** as the task system of record (owner: "Use JIRA instead of OpenProject"). OpenProject adapter, container, bootstrap and e2e scripts removed (kept in git history) | Owner's choice |
+| 2026-12-19 | Jira **Cloud** (not Data Center), basic auth with a bot account's email + classic API token | Owner's choice; nothing to self-host |
+| 2026-12-19 | **One Jira project for the platform; each platform project is a label** `aiep-<slug>` (owner first picked "Epic per project", then chose labels once told it would lose a plan level) | Work plans are Epic → Story → Task; Jira's free hierarchy is Epic → standard → Sub-task, so an Epic per project cannot hold plan epics. Labels need no Jira admin rights |
+| 2026-12-19 | Hierarchy mapping: platform epic → Epic; anything directly under an epic (or parentless) → Story/Task/Bug; anything deeper → Sub-task of the nearest standard ancestor. Missing types fall back to Task | Fits Jira's 3 levels without losing items; sub-tasks cannot nest |
+| 2026-12-19 | Status = workflow transitions with fallbacks (in_review → In Progress, cancelled → Done, ready → To Do); an unreachable status is logged and left, **not** a sync error; inbound "candidate of local status" = no change | Jira workflows differ per project and are coarser than the platform's; avoids flapping READY↔NEW and permanent errors on default workflows |
+| 2026-12-19 | Inbound: reconcile **every minute** (JQL `updated >= "-Nm"`, relative to avoid the bot's time zone); webhooks optional (admin webhook with secret, `X-Hub-Signature` sha256, dedupe by `X-Atlassian-Webhook-Identifier`; payload only wakes the worker, which reads the issue via API) | Jira Cloud cannot reach a local machine |
+| 2026-12-19 | Migration 0007 drops OpenProject links and does **not** mark existing rows for push; "Sync now" exports a pre-Jira project | Upgrading must not flood Jira with every historical test project |
+| 2026-12-19 | LangGraph node `op_project` keeps its name (now "link project to Jira") | Persisted checkpoints refer to node names |
 
 ## Pending (need the owner's answer)
 
@@ -98,4 +106,5 @@ Format: date, decision, why. Add new entries at the bottom of each section.
 2. ~~GitHub auth~~: fine-grained PAT on the owner's user account (decided 2026-12-18). Test repo created: private `shashankss/aiep-sandbox` (README, `pytest` CI workflow, first run green). **Still needed: the owner creates the PAT** (fine-grained PATs can only be created in the GitHub web UI) and puts it in `.env` as `GITHUB_TOKEN`.
 3. ~~Models~~: free OpenRouter models (decided 2026-12-18). Budget is effectively $0. The `DEFAULT_PROJECT_BUDGET_USD` guard still applies if paid models are ever enabled.
 4. **Auth**: local accounts now and OIDC later? Single team or multi-tenant?
+6. ~~**Jira site and token**~~ Done 2026-12-19: site `shashankss.atlassian.net`, project `KAN` (team-managed Kanban); `PROJ` (Service Management, no Epic type) is unsuitable. Was: the owner creates or picks a Jira Cloud site and a project (e.g. key `AIEP`), creates a classic API token for the sync account and puts `JIRA_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_PROJECT_KEY` in `.env` (never in chat). Steps: `deploy/jira/README.md`.
 5. **Artifact store**: which S3-compatible image replaces `minio/minio` (e.g. a pinned MinIO build from another registry, SeaweedFS or Garage)? Not blocking: Phase 3 uses a local-volume store behind the `ArtifactStore` port.

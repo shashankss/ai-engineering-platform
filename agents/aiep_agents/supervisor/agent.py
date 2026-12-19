@@ -2,7 +2,7 @@
 given as data) and the final deliverable.
 
 The Supervisor only *decides*: it returns structured documents. The platform's workflow writes them to the
-artifact store and OpenProject and asks humans for approval. It has no tools and no repository access.
+artifact store and Jira and asks humans for approval. It has no tools and no repository access.
 """
 
 from __future__ import annotations

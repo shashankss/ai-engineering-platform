@@ -1,7 +1,7 @@
 """Workflow run bookkeeping (`workflow_runs`). The graph itself runs in the worker (app/workflows).
 
 The API never runs or enqueues workflow code: it inserts or updates a run with status `queued` in the same
-transaction as the user's action, and the worker's dispatcher picks it up (same pattern as the OpenProject
+transaction as the user's action, and the worker's dispatcher picks it up (same pattern as the Jira
 row-level outbox).
 """
 

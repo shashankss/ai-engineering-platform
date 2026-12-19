@@ -10,7 +10,7 @@ Commands assume the repository root, `C="docker compose -f deploy/docker-compose
 | Artifact files (SRS, designs, reviews, reports) | same script | `backups/<ts>/artifacts.tar.gz` |
 | Continuous WAL (production overlay) | `archive_command` copies every WAL segment | volume `aiep_walarchive` |
 | Secrets | your vault / password manager | never in backups |
-| OpenProject | `docker compose exec openproject bash -c 'openproject run backup'` (its own tool) | inside the OpenProject volume |
+| Jira Cloud | Backed up by Atlassian; export with *Settings → System → Backup manager* if needed | Atlassian |
 | Code | GitHub | n/a |
 
 Schedule `backup.py` daily (cron/systemd timer) and copy `backups/` and the WAL volume off the host. Redis (queues, locks) and workspaces are transient by design.
@@ -20,7 +20,7 @@ Schedule `backup.py` daily (cron/systemd timer) and copy `backups/` and the WAL 
 1. **Always prove the backup first:** `python deploy/backup/restore_drill.py backups/<ts>`. It restores into a throwaway PostgreSQL and checks checksums, row counts, the schema revision, workflow checkpoints, the audit trigger, and every artifact's SHA-256 against the restored database. It must print `RESTORE DRILL OK`.
 2. **Restore in place** (stops api and worker; replaces the database and artifacts; runs migrations; starts again):
    `python deploy/backup/restore.py backups/<ts> --yes-replace-everything`
-3. After the restore: check `/api/v1/health/ready`. Workflow runs that were waiting resume from their checkpoints. Agent tasks started after the backup are reconciled (lost tasks fail and can be retried from the project page). Re-run the OpenProject sync ("Sync now") to reconcile work packages.
+3. After the restore: check `/api/v1/health/ready`. Workflow runs that were waiting resume from their checkpoints. Agent tasks started after the backup are reconciled (lost tasks fail and can be retried from the project page). Re-run the Jira sync ("Sync now") to reconcile issues.
 4. **Point in time:** restore a base backup made with `pg_basebackup` plus the WAL archive (`restore_command = 'cp /walarchive/%f %p'`, `recovery_target_time = '…'`). The logical dumps from `backup.py` cannot replay WAL.
 
 Last drill: see `docs/progress.md` (Phase 7).

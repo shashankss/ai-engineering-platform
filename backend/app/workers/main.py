@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from contextlib import AsyncExitStack
 from typing import Any
@@ -20,8 +21,8 @@ from app.events.outbox import relay_outbox
 from app.integrations.a2a.http import A2AHttpClient
 from app.integrations.github.client import GitHubClient
 from app.integrations.github.port import SourceControl
-from app.integrations.openproject.client import OpenProjectClient
-from app.integrations.openproject.mapping import Vocabulary
+from app.integrations.jira.client import JiraClient
+from app.integrations.jira.mapping import Vocabulary
 from app.integrations.storage.local import LocalArtifactStore
 from app.integrations.tools.http import GatewayWorkspaces
 from app.integrations.tools.port import WorkspaceProvisioner
@@ -31,9 +32,9 @@ from app.services import delegation
 from app.services import development as dev_svc
 from app.services import workflows as wf_svc
 from app.services.agents import refresh_registry
+from app.services.jira_sync import JiraSync
 from app.services.notifications import notify_pending
-from app.services.openproject_sync import OpenProjectSync
-from app.services.webhooks import process_github_webhooks, process_openproject_webhooks
+from app.services.webhooks import process_github_webhooks, process_jira_webhooks
 from app.workflows.checkpoint import open_checkpointer
 from app.workflows.lifecycle import WorkflowDeps
 from app.workflows.runner import WorkflowRunner, lock_name
@@ -41,14 +42,20 @@ from app.workflows.runner import WorkflowRunner, lock_name
 log = get_logger(__name__)
 
 
-def build_openproject_sync(settings: Settings) -> OpenProjectSync | None:
-    if not settings.openproject_enabled:
+def build_jira_sync(settings: Settings) -> JiraSync | None:
+    if not settings.jira_enabled:
         return None
-    client = OpenProjectClient(settings.openproject_url, settings.openproject_api_key.get_secret_value())
-    vocab = Vocabulary.from_overrides(
-        settings.openproject_status_map, settings.openproject_type_map, settings.openproject_priority_map
+    client = JiraClient(
+        settings.jira_url,
+        settings.jira_email,
+        settings.jira_api_token.get_secret_value(),
+        settings.jira_project_key,
+        link_type=settings.jira_link_type,
     )
-    return OpenProjectSync(client, vocab)
+    vocab = Vocabulary.from_overrides(
+        settings.jira_status_map, settings.jira_type_map, settings.jira_priority_map
+    )
+    return JiraSync(client, vocab)
 
 
 async def startup(ctx: dict[str, Any]) -> None:
@@ -58,7 +65,7 @@ async def startup(ctx: dict[str, Any]) -> None:
     ctx["db"] = Database(settings.database_url)
     ctx["redis_events"] = Redis.from_url(settings.redis_url)
     ctx["bus"] = RedisStreamBus(ctx["redis_events"], settings.events_stream, settings.events_stream_maxlen)
-    ctx["op_sync"] = build_openproject_sync(settings)
+    ctx["jira_sync"] = build_jira_sync(settings)
     ctx["settings"] = settings
     ctx["agents"] = A2AHttpClient(
         settings.agent_a2a_token.get_secret_value(), timeout=settings.agent_call_timeout_seconds
@@ -89,7 +96,7 @@ async def startup(ctx: dict[str, Any]) -> None:
     ctx["workflows"] = WorkflowRunner(deps, checkpointer, ctx["redis_events"])
     log.info(
         "worker_started",
-        openproject_sync=ctx["op_sync"] is not None,
+        jira_sync=ctx["jira_sync"] is not None,
         agent_registry=len(settings.agent_registry),
         github=github is not None,
         tools=workspaces is not None,
@@ -118,17 +125,17 @@ async def relay_outbox_job(ctx: dict[str, Any]) -> int:
     return total
 
 
-async def openproject_push_job(ctx: dict[str, Any]) -> dict[str, Any] | None:
-    sync: OpenProjectSync | None = ctx.get("op_sync")
+async def jira_push_job(ctx: dict[str, Any]) -> dict[str, Any] | None:
+    sync: JiraSync | None = ctx.get("jira_sync")
     if sync is None:
         return None
-    async with exclusive(ctx["redis"], "openproject_sync") as acquired:
+    async with exclusive(ctx["redis"], "jira_sync") as acquired:
         if not acquired:
             return {"skipped": "another sync run in progress"}
         r = await sync.push_all(ctx["db"].sessionmaker)
     if r.projects or r.tasks or r.relations or r.failures:
         log.info(
-            "openproject_push",
+            "jira_push",
             projects=r.projects,
             tasks=r.tasks,
             relations=r.relations,
@@ -137,22 +144,34 @@ async def openproject_push_job(ctx: dict[str, Any]) -> dict[str, Any] | None:
     return {"projects": r.projects, "tasks": r.tasks, "relations": r.relations, "failures": r.failures[:20]}
 
 
-async def openproject_webhooks_job(ctx: dict[str, Any]) -> int | None:
-    sync: OpenProjectSync | None = ctx.get("op_sync")
+async def jira_webhooks_job(ctx: dict[str, Any]) -> int | None:
+    sync: JiraSync | None = ctx.get("jira_sync")
     if sync is None:
         return None
-    return await process_openproject_webhooks(ctx["db"].sessionmaker, sync)
+    return await process_jira_webhooks(ctx["db"].sessionmaker, sync)
 
 
-async def openproject_reconcile_job(ctx: dict[str, Any]) -> dict[str, Any] | None:
-    sync: OpenProjectSync | None = ctx.get("op_sync")
+RECONCILE_LOCK_TRIES = 20
+JIRA_PUSH_SECONDS = set(range(0, 60, 5))
+JIRA_RECONCILE_SECOND = 32  # off the push grid
+
+
+async def jira_reconcile_job(ctx: dict[str, Any]) -> dict[str, Any] | None:
+    sync: JiraSync | None = ctx.get("jira_sync")
     if sync is None:
         return None
-    async with exclusive(ctx["redis"], "openproject_sync") as acquired:
-        if not acquired:
-            return {"skipped": "another sync run in progress"}
-        r = await sync.reconcile(ctx["db"].sessionmaker)
-    log.info("openproject_reconcile", projects=r.projects, tasks=r.tasks, failures=len(r.failures))
+    # The push job takes the same lock every 5 s; wait for it rather than skip, or a busy push loop could
+    # starve the reconcile (it did: both were scheduled at second 30, so every reconcile was skipped).
+    for _ in range(RECONCILE_LOCK_TRIES):
+        async with exclusive(ctx["redis"], "jira_sync") as acquired:
+            if acquired:
+                r = await sync.reconcile(ctx["db"].sessionmaker)
+                break
+        await asyncio.sleep(1)
+    else:
+        return {"skipped": "another sync run in progress"}
+    if r.tasks or r.failures:
+        log.info("jira_reconcile", projects=r.projects, tasks=r.tasks, failures=len(r.failures))
     return {"projects": r.projects, "tasks": r.tasks, "failures": r.failures[:20]}
 
 
@@ -266,9 +285,9 @@ EVERY_SECOND = set(range(60))
 class WorkerSettings:
     functions = [
         relay_outbox_job,
-        openproject_push_job,
-        openproject_webhooks_job,
-        openproject_reconcile_job,
+        jira_push_job,
+        jira_webhooks_job,
+        jira_reconcile_job,
         agent_registry_job,
         workflow_dispatch_job,
         run_workflow_job,
@@ -283,12 +302,13 @@ class WorkerSettings:
     cron_jobs = [
         # Relay is idempotent and uses SKIP LOCKED; every second keeps SSE latency low.
         cron(relay_outbox_job, second=EVERY_SECOND, unique=True, run_at_startup=True),
-        cron(openproject_push_job, second=set(range(0, 60, 5)), unique=True),
-        cron(openproject_webhooks_job, second=set(range(0, 60, 2)), unique=True),
+        cron(jira_push_job, second=JIRA_PUSH_SECONDS, unique=True),
+        cron(jira_webhooks_job, second=set(range(0, 60, 2)), unique=True),
+        # Every minute: Jira Cloud cannot reach a local machine, so without a public webhook URL the
+        # reconcile is how changes made in Jira arrive.
         cron(
-            openproject_reconcile_job,
-            minute=set(range(0, 60, 5)),
-            second={30},
+            jira_reconcile_job,
+            second={JIRA_RECONCILE_SECOND},
             unique=True,
             run_at_startup=True,
         ),

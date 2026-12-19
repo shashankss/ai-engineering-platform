@@ -478,5 +478,185 @@ CREATE INDEX ix_tasks_sync_dirty ON tasks (project_id) WHERE openproject_sync_di
 
 UPDATE alembic_version SET version_num='0002' WHERE alembic_version.version_num = '0001';
 
+-- Running upgrade 0002 -> 0003
+
+ALTER TABLE workflow_runs ADD COLUMN resume_payload JSONB;
+
+ALTER TABLE workflow_runs ADD COLUMN outcome VARCHAR(64);
+
+ALTER TABLE workflow_runs ADD COLUMN error TEXT;
+
+ALTER TABLE workflow_runs ADD COLUMN attempts INTEGER DEFAULT 0 NOT NULL;
+
+ALTER TABLE workflow_runs ADD COLUMN started_at TIMESTAMP WITH TIME ZONE;
+
+ALTER TABLE workflow_runs ADD COLUMN finished_at TIMESTAMP WITH TIME ZONE;
+
+CREATE INDEX ix_workflow_runs_status ON workflow_runs (status);
+
+ALTER TABLE workflow_runs DROP CONSTRAINT ck_workflow_runs_workflowstatus;
+
+ALTER TABLE workflow_runs ADD CONSTRAINT ck_workflow_runs_workflowstatus CHECK (status IN ('queued', 'running', 'interrupted', 'completed', 'failed', 'cancelled'));
+
+ALTER TABLE approvals DROP CONSTRAINT ck_approvals_approvalstatus;
+
+ALTER TABLE approvals ADD CONSTRAINT ck_approvals_approvalstatus CHECK (status IN ('pending', 'approved', 'changes_requested', 'rejected', 'expired', 'cancelled'));
+
+ALTER TABLE artifacts DROP CONSTRAINT ck_artifacts_artifactkind;
+
+ALTER TABLE artifacts ADD CONSTRAINT ck_artifacts_artifactkind CHECK (kind IN ('analysis', 'srs', 'plan', 'architecture', 'schema', 'api_spec', 'test_report', 'log', 'llm_trace', 'deploy_doc'));
+
+UPDATE alembic_version SET version_num='0003' WHERE alembic_version.version_num = '0002';
+
+-- Running upgrade 0003 -> 0004
+
+ALTER TABLE a2a_tasks ADD COLUMN idempotency_key VARCHAR(255);
+
+ALTER TABLE a2a_tasks ADD COLUMN result JSONB;
+
+CREATE UNIQUE INDEX uq_a2a_tasks_idempotency_key ON a2a_tasks (idempotency_key) WHERE idempotency_key IS NOT NULL;
+
+ALTER TABLE artifacts DROP CONSTRAINT ck_artifacts_artifactkind;
+
+ALTER TABLE artifacts ADD CONSTRAINT ck_artifacts_artifactkind CHECK (kind IN ('analysis', 'srs', 'plan', 'review', 'architecture', 'schema', 'api_spec', 'test_report', 'log', 'llm_trace', 'deploy_doc'));
+
+UPDATE alembic_version SET version_num='0004' WHERE alembic_version.version_num = '0003';
+
+-- Running upgrade 0004 -> 0005
+
+CREATE TABLE workspaces (
+    project_id UUID NOT NULL, 
+    task_id UUID, 
+    key VARCHAR(64) NOT NULL, 
+    repo_full_name VARCHAR(200) NOT NULL, 
+    branch VARCHAR(255) NOT NULL, 
+    base_branch VARCHAR(255) NOT NULL, 
+    head_sha VARCHAR(40), 
+    status VARCHAR(32) NOT NULL, 
+    destroyed_at TIMESTAMP WITH TIME ZONE, 
+    id UUID NOT NULL, 
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+    CONSTRAINT pk_workspaces PRIMARY KEY (id), 
+    CONSTRAINT fk_workspaces_project_id_projects FOREIGN KEY(project_id) REFERENCES projects (id) ON DELETE CASCADE, 
+    CONSTRAINT fk_workspaces_task_id_tasks FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE SET NULL, 
+    CONSTRAINT uq_workspaces_key UNIQUE (key), 
+    CONSTRAINT ck_workspaces_workspacestatus CHECK (status IN ('active', 'destroyed'))
+);
+
+CREATE INDEX ix_workspaces_project_task ON workspaces (project_id, task_id);
+
+ALTER TABLE tool_invocations ADD COLUMN workspace_key VARCHAR(64);
+
+ALTER TABLE tool_invocations ADD COLUMN agent VARCHAR(120);
+
+ALTER TABLE tool_invocations ADD COLUMN reason TEXT;
+
+ALTER TABLE tool_invocations ADD COLUMN result_summary TEXT;
+
+ALTER TABLE tool_invocations ADD COLUMN error TEXT;
+
+ALTER TABLE tool_invocations ADD COLUMN finished_at TIMESTAMP WITH TIME ZONE;
+
+CREATE INDEX ix_tool_invocations_workspace ON tool_invocations (workspace_key);
+
+ALTER TABLE pull_requests ADD COLUMN url TEXT;
+
+ALTER TABLE pull_requests ADD COLUMN title VARCHAR(255);
+
+ALTER TABLE pull_requests ADD COLUMN base_branch VARCHAR(255);
+
+ALTER TABLE pull_requests ADD COLUMN ci_checked_at TIMESTAMP WITH TIME ZONE;
+
+ALTER TABLE github_repositories DROP CONSTRAINT uq_github_repositories_github_repo_id;
+
+CREATE INDEX ix_github_repositories_repo_id ON github_repositories (github_repo_id);
+
+UPDATE alembic_version SET version_num='0005' WHERE alembic_version.version_num = '0004';
+
+-- Running upgrade 0005 -> 0006
+
+ALTER TABLE users ADD COLUMN oidc_subject VARCHAR(512);
+
+CREATE UNIQUE INDEX uq_users_oidc_subject ON users (oidc_subject) WHERE oidc_subject IS NOT NULL;
+
+UPDATE alembic_version SET version_num='0006' WHERE alembic_version.version_num = '0005';
+
+-- Running upgrade 0006 -> 0007
+
+DELETE FROM webhook_events WHERE source = 'openproject';
+
+DELETE FROM external_sync_log WHERE system = 'openproject';
+
+ALTER TABLE webhook_events DROP CONSTRAINT ck_webhook_events_webhooksource;
+
+ALTER TABLE webhook_events ADD CONSTRAINT ck_webhook_events_webhooksource CHECK (source IN ('github', 'jira'));
+
+ALTER TABLE external_sync_log DROP CONSTRAINT ck_external_sync_log_externalsystem;
+
+ALTER TABLE external_sync_log ADD CONSTRAINT ck_external_sync_log_externalsystem CHECK (system IN ('jira', 'github'));
+
+DROP INDEX uq_projects_openproject_id;
+
+ALTER TABLE projects DROP COLUMN openproject_id;
+
+ALTER TABLE projects DROP COLUMN openproject_sync_dirty;
+
+ALTER TABLE projects DROP COLUMN openproject_synced_at;
+
+ALTER TABLE projects DROP COLUMN openproject_reconciled_at;
+
+ALTER TABLE projects DROP COLUMN openproject_sync_error;
+
+ALTER TABLE projects ADD COLUMN jira_label VARCHAR(255);
+
+ALTER TABLE projects ADD COLUMN jira_sync_dirty BOOLEAN DEFAULT (true) NOT NULL;
+
+ALTER TABLE projects ADD COLUMN jira_synced_at TIMESTAMP WITH TIME ZONE;
+
+ALTER TABLE projects ADD COLUMN jira_reconciled_at TIMESTAMP WITH TIME ZONE;
+
+ALTER TABLE projects ADD COLUMN jira_sync_error TEXT;
+
+CREATE UNIQUE INDEX uq_projects_jira_label ON projects (jira_label) WHERE jira_label IS NOT NULL;
+
+DROP INDEX ix_tasks_sync_dirty;
+
+DROP INDEX uq_tasks_openproject_id;
+
+ALTER TABLE tasks DROP COLUMN openproject_id;
+
+ALTER TABLE tasks DROP COLUMN openproject_lock_version;
+
+ALTER TABLE tasks DROP COLUMN openproject_sync_dirty;
+
+ALTER TABLE tasks DROP COLUMN openproject_sync_error;
+
+ALTER TABLE tasks ADD COLUMN jira_issue_id BIGINT;
+
+ALTER TABLE tasks ADD COLUMN jira_issue_key VARCHAR(64);
+
+ALTER TABLE tasks ADD COLUMN jira_sync_dirty BOOLEAN DEFAULT (true) NOT NULL;
+
+ALTER TABLE tasks ADD COLUMN jira_sync_error TEXT;
+
+CREATE INDEX ix_tasks_sync_dirty ON tasks (project_id) WHERE jira_sync_dirty;
+
+CREATE UNIQUE INDEX uq_tasks_jira_issue_id ON tasks (jira_issue_id) WHERE jira_issue_id IS NOT NULL;
+
+ALTER TABLE task_dependencies DROP COLUMN openproject_relation_id;
+
+ALTER TABLE task_dependencies DROP COLUMN openproject_sync_error;
+
+ALTER TABLE task_dependencies ADD COLUMN jira_link_id BIGINT;
+
+ALTER TABLE task_dependencies ADD COLUMN jira_sync_error TEXT;
+
+UPDATE projects SET jira_sync_dirty = false;
+
+UPDATE tasks SET jira_sync_dirty = false;
+
+UPDATE alembic_version SET version_num='0007' WHERE alembic_version.version_num = '0006';
+
 COMMIT;
 

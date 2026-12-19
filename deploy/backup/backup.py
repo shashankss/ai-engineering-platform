@@ -10,7 +10,7 @@ Writes backups/<UTC timestamp>/ with:
 
 Runs against the running Compose stack (docker CLI). Online: pg_dump takes a consistent snapshot; artifacts are
 immutable files, so copying them while the platform runs is safe. Redis (queues, locks) and workspaces are
-transient and not backed up; OpenProject has its own backup (see docs/operations/runbook.md).
+transient and not backed up; Jira Cloud data is backed up by Atlassian.
 Point-in-time recovery: the production overlay archives WAL to the `walarchive` volume.
 """
 
