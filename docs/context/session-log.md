@@ -213,3 +213,12 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
 1. Open the PR for `phase-8/jira` and merge once CI is green.
 2. Still open from before: sign `docs/operations/security-checklist.md`; tenancy (Pending 4); production host/domain (then the optional Jira webhook).
 
+### Wrap-up: PR #10 merged
+- PR #10 (Phase 8, Jira) merged into `main` with all 12 CI jobs green. `phase-8/jira` deleted; `main` is the only branch.
+- **Office laptop, to resume:**
+  - `git pull`.
+  - Add the Jira settings to that machine's `.env`: `JIRA_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_PROJECT_KEY=KAN`. `.env` is not in git; copy the token by hand, never through chat or commits.
+  - `docker compose -f deploy/docker-compose.yml --env-file .env up -d --build`. This applies migration 0007; take a backup first with `python deploy/backup/backup.py`.
+  - Then `python deploy/jira/check.py .env`. The old `openproject` container there can be stopped or removed.
+- Next: sign `docs/operations/security-checklist.md`; tenancy (Pending 4); production host/domain.
+
