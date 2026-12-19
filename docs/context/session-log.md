@@ -238,3 +238,20 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
 1. Optional on this machine: `deploy/e2e/jira_two_way.py` (creates demo issues in KAN) and the live agent tests with the OpenRouter key.
 2. Still open: sign `docs/operations/security-checklist.md`; tenancy (Pending 4); production host/domain.
 
+
+## Session 4, continued — 2026-12-19: demo, workflow panel, and three platform fixes
+Owner tried the platform with **real free models**, clicking through the UI. This found four problems, all fixed and merged (PRs #11–#14):
+
+- **#11 Workflow panel** (`frontend/src/components/WorkflowPanel.tsx`): the lifecycle is shown as six phases of steps (Requirements, Planning, Design, Development "repeats for each task", Quality and review, Release). Each step shows who does it, what it does, the time taken and the number of tries. A "Now" box shows the agent, skill, model, model calls and tool calls, plus a link to any approval waiting. nginx now sends `index.html` with `Cache-Control: no-cache`, so a new UI shows up on a normal reload; hashed assets stay cached for a year.
+- **#12 The plan must contain tasks:** the "ChatBot to interact with Transaction PDF" project produced an epics-only plan, which went through development with no code. `WorkPlan` now rejects a plan without tasks; the model gets the error and repairs it. Also fixed the `system-architecture.md` class diagram, which GitHub's Mermaid could not render.
+- **#13 The sandbox runner pulls a missing image:** container create does not pull, so a host without `python:3.12-slim` failed every development step. The image is now pulled once, under a lock.
+- **#14 A task that needs no code change is done:** on the **FAQ Chatbot** project, task 1's PR built the whole app; task 2 changed nothing, and GitHub refused the empty PR (422). `git_commit` now reports `ahead`, `pr.submit` returns `no_changes`, and the platform checks it with GitHub's compare API. The task becomes done with a `task.no_change_needed` event, and the run goes on to the next task. Verified live: the retried run closed task 2 this way, then implemented task 3 and opened its PR.
+- **Free model fallback:** `openrouter/free` routes to tiny models (e.g. a 1.7B model) that fail large structured outputs. The office `.env` now has `SUPERVISOR_FALLBACK_MODELS=google/gemma-4-31b-it:free,nvidia/nemotron-3-ultra-550b-a55b:free`; Nemotron Ultra produced the FAQ plan (45 items). Do the same on the home `.env`.
+- **The platform does not host the app.** Agents push code to `shashankss/aiep-sandbox` (private); run it from a clone. The FAQ bot from task 1 (aiep-sandbox `main`, `9982c59`) was checked locally: 27 tests pass, and the page and answers work. One gap: "I lost my debit card" gets the fallback answer, because `_match_topic` matches exact phrases only. Not yet raised as a task.
+- Test results at the end: backend 226 passed / 5 skipped, agents 94 / 2, mcp 61 / 1, sandbox 40, frontend 29; CI green (12 jobs) on #11–#14. The live stack runs `main` as of `a79ddd3`.
+
+### Where to pick up next
+1. **FAQ Chatbot run** (project `01a28d14-…`): waiting for the second PR's CI on aiep-sandbox, then the agent's code review, then **your code approval** in the UI. 41 tasks remain, so expect more approvals.
+2. Optional: a task for word-based keyword matching in the FAQ bot ("I lost my debit card").
+3. Cleanup: the "Smoke test" projects and the "ChatBot to interact with Transaction PDF" project are in failed or odd states. The old OpenProject image and the `aiep_opdata` / `aiep_oppgdata` volumes are still unused.
+4. Still open: sign `docs/operations/security-checklist.md`; tenancy (Pending 4); production host/domain.

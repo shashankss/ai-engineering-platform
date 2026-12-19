@@ -478,3 +478,17 @@ Branch `phase-8/jira`. Owner decisions: Jira **Cloud**; **replace** OpenProject;
 3. Optional cleanup on this machine: `docker rm aiep-openproject-1` and `docker volume rm aiep_opdata aiep_oppgdata` (old OpenProject data).
 4. Production overlay: re-run `python deploy/secrets/init.py --from-env` to create `secrets/jira_api_token` (`secrets/openproject_api_key` is no longer used).
 
+
+## 2026-12-19 — Fixes from the first real-model demo (PRs #11–#14)
+| Check | Result |
+|---|---|
+| Backend `pytest` | **226 passed**, 5 skipped (new: a no-change task is done without a PR; a false no-change claim is refused) |
+| Agents `pytest` | **94 passed**, 2 skipped (new: plans without tasks rejected; `pr.submit` no-change cases) |
+| MCP `pytest` | **61 passed**, 1 skipped (`ahead` against a real git remote) |
+| Sandbox `pytest` | **40 passed** (image pull: once under concurrency, failure reported, digest/tag parsing) |
+| Frontend vitest / lint / tsc / build | **29 passed** / pass / pass / pass |
+| ruff, format, mypy (CI scope) | pass |
+| CI | 12/12 jobs green on #11, #12, #13 and #14 |
+| Live sandbox image pull | `python:3.13-slim` pulled in 4 s, workspace started, Python 3.13.18 ran |
+| Live FAQ run (free models) | plan 45 items (Nemotron Ultra); task 1 PR built the app (27 tests pass locally); task 2 → `task.no_change_needed`; task 3 PR opened |
+| Smoke (`deploy/smoke.sh`) | OK after redeploy |
