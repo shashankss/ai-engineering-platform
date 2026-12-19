@@ -202,6 +202,12 @@ class TestContracts:
             (lambda d: d["epics"][1].update(depends_on=["E-9"]), "unknown ref"),
             (lambda d: d["epics"][0]["stories"][0].update(depends_on=["E-1"]), "parent or child"),
             (lambda d: d["epics"][0].update(depends_on=["E-2"]), "cycle"),
+            # epics only, as a free model once returned: development would have nothing to build
+            (lambda d: [e.update(stories=[]) for e in d["epics"]], "the plan has no tasks"),
+            (
+                lambda d: [s.update(tasks=[]) for e in d["epics"] for s in e["stories"]],
+                "the plan has no tasks",
+            ),
         ],
     )
     def test_invalid_plans_rejected(self, mutate: object, message: str) -> None:
