@@ -64,6 +64,21 @@ class _Tail:
                     self.truncated = True
 
 
+def split_image_ref(ref: str) -> tuple[str, str | None]:
+    """`python:3.12-slim` -> ("python", "3.12-slim"). A registry port or a digest is not taken for a tag."""
+    if "@" in ref:
+        return ref, None  # pinned by digest: pull exactly that
+    name, sep, tag = ref.rpartition(":")
+    if not sep or "/" in tag:  # no tag, or the colon belongs to a registry host:port
+        return ref, "latest"
+    return name, tag
+
+
+def is_missing_image(exc: DockerError) -> bool:
+    """Container create fails with 404 "No such image" when the image is not on the host."""
+    return exc.status == 404 and "no such image" in str(exc).lower()
+
+
 class DockerClient:
     def __init__(
         self, socket_path: str = "/var/run/docker.sock", transport: httpx.AsyncBaseTransport | None = None
@@ -98,6 +113,25 @@ class DockerClient:
     async def create(self, name: str, spec: dict[str, Any]) -> str:
         resp = await self._call("POST", "/containers/create", params={"name": name}, json=spec)
         return str(resp.json()["Id"])
+
+    async def pull(self, ref: str) -> None:
+        """Pull an image. The Engine streams JSON progress lines and reports failures inside the stream
+        (still HTTP 200), so the whole stream is read and checked."""
+        image, tag = split_image_ref(ref)
+        params = {"fromImage": image, **({"tag": tag} if tag else {})}
+        async with self._http.stream("POST", "/images/create", params=params) as resp:
+            if resp.status_code >= 400:
+                raise DockerError(resp.status_code, (await resp.aread()).decode(errors="replace")[:500])
+            async for line in resp.aiter_lines():
+                if not line.strip():
+                    continue
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if event.get("error") or event.get("errorDetail"):
+                    detail = event.get("error") or (event.get("errorDetail") or {}).get("message", "")
+                    raise DockerError(500, f"pull {ref} failed: {detail}"[:500])
 
     async def start(self, name: str) -> None:
         await self._call("POST", f"/containers/{name}/start")  # 304 (already running) is not an error
