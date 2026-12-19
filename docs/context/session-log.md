@@ -201,4 +201,15 @@ Docker host, GitHub App vs PAT, exact OpenRouter model slugs + budget, OpenProje
 1. **Owner:** Jira site + project + classic API token → `.env` (`deploy/jira/README.md`, decisions.md → Pending 6).
 2. Run `deploy/jira/check.py`, `test_jira_live.py` (checks the link direction), and `deploy/e2e/jira_two_way.py`. Record the results in progress.md, then open the PR for `phase-8/jira`.
 3. Still open from before: sign `docs/operations/security-checklist.md`; tenancy (Pending 4); production host/domain.
+- Owner added the Jira settings to `.env`. `check.py` rejected `PROJ` (Service Management, no Epic type). With the owner's OK, switched to `JIRA_PROJECT_KEY=KAN` (team-managed Kanban).
+- Live results:
+  - `check.py` OK;
+  - `test_jira_live.py` passed (Blocks direction confirmed);
+  - **`jira_two_way.py`: TWO-WAY SYNC OK**.
+- The live run found a real bug: the reconcile always lost the lock to the push, because both ran at :30. Fixed, with tests.
+- Demo data left in KAN on purpose: three `aiep-two-way-demo-*` labels (two from runs that failed partway, before the fixes). Delete them in Jira if not wanted.
+
+### Where to pick up next (supersedes the list above)
+1. Open the PR for `phase-8/jira` and merge once CI is green.
+2. Still open from before: sign `docs/operations/security-checklist.md`; tenancy (Pending 4); production host/domain (then the optional Jira webhook).
 

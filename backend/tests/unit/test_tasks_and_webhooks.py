@@ -286,3 +286,38 @@ class TestWorkerLock:
             await redis.set("lock:jira_sync", "someone-else")  # ours expired; another run took it
         assert await redis.get("lock:jira_sync") == b"someone-else"  # we must not release theirs
         await redis.aclose()
+
+    def test_jira_reconcile_is_scheduled_off_the_push_grid(self) -> None:
+        """Regression (live Jira run): both jobs ran at :30 and every reconcile lost the lock to a push."""
+        from app.workers import main
+
+        assert main.JIRA_RECONCILE_SECOND not in main.JIRA_PUSH_SECONDS
+
+    async def test_jira_reconcile_waits_for_a_running_push(self) -> None:
+        import asyncio
+
+        import fakeredis.aioredis
+
+        from app.services.jira_sync import SyncReport
+        from app.workers import main
+
+        class Sync:
+            calls = 0
+
+            async def reconcile(self, _sm: object) -> SyncReport:
+                Sync.calls += 1
+                return SyncReport(projects=1)
+
+        redis = fakeredis.aioredis.FakeRedis()
+        await redis.set("lock:jira_sync", "push-in-progress")
+
+        async def push_finishes() -> None:
+            await asyncio.sleep(1.5)
+            await redis.delete("lock:jira_sync")
+
+        releaser = asyncio.create_task(push_finishes())
+        ctx = {"jira_sync": Sync(), "redis": redis, "db": type("Db", (), {"sessionmaker": None})()}
+        result = await main.jira_reconcile_job(ctx)
+        await releaser
+        assert result == {"projects": 1, "tasks": 0, "failures": []}
+        assert Sync.calls == 1

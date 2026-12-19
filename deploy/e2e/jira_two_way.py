@@ -63,6 +63,9 @@ with httpx.Client(timeout=30) as c:
     print("      label:", label, " search:", detail["jira"]["url"])
     board = wait(lambda: (b := c.get(f"{P}/projects/{pid}/tasks", headers=h).json()) and all(t["jira_issue_id"] and not t["jira_sync_dirty"] for t in b["tasks"]) and b, "all 4 tasks pushed")
     ids = {t["title"]: t["jira_issue_id"] for t in board["tasks"]}
+    # Jira's search index lags a few seconds behind creates: wait for it, then insist on exactly 4.
+    wait(lambda: len(jira_issues(c, label)) >= 4, "Jira search sees the new issues", timeout=60)
+    time.sleep(3)
     issues = jira_issues(c, label)
     assert len(issues) == 4, f"expected 4 issues in Jira, found {len(issues)} (duplicates?)"
     f = {t: issues[i]["fields"] for t, i in ids.items()}
@@ -93,7 +96,7 @@ with httpx.Client(timeout=30) as c:
     imported = wait(lambda: next((t for t in c.get(f"{P}/projects/{pid}/tasks", headers=h).json()["tasks"] if t["title"] == "Created directly in Jira"), None), "issue created in Jira imported", timeout=150)
     assert imported["parent_id"] == epic["id"], imported
     print("  ok  imported under the epic")
-    time.sleep(10)  # let echoes settle, then make sure nothing was duplicated either side
+    time.sleep(20)  # let echoes and Jira's search index settle, then make sure nothing was duplicated either side
     n_platform = len(c.get(f"{P}/projects/{pid}/tasks", headers=h).json()["tasks"])
     n_jira = len(jira_issues(c, label))
     assert n_platform == n_jira == 5, (n_platform, n_jira)

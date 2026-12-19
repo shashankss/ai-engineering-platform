@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from contextlib import AsyncExitStack
 from typing import Any
@@ -150,14 +151,25 @@ async def jira_webhooks_job(ctx: dict[str, Any]) -> int | None:
     return await process_jira_webhooks(ctx["db"].sessionmaker, sync)
 
 
+RECONCILE_LOCK_TRIES = 20
+JIRA_PUSH_SECONDS = set(range(0, 60, 5))
+JIRA_RECONCILE_SECOND = 32  # off the push grid
+
+
 async def jira_reconcile_job(ctx: dict[str, Any]) -> dict[str, Any] | None:
     sync: JiraSync | None = ctx.get("jira_sync")
     if sync is None:
         return None
-    async with exclusive(ctx["redis"], "jira_sync") as acquired:
-        if not acquired:
-            return {"skipped": "another sync run in progress"}
-        r = await sync.reconcile(ctx["db"].sessionmaker)
+    # The push job takes the same lock every 5 s; wait for it rather than skip, or a busy push loop could
+    # starve the reconcile (it did: both were scheduled at second 30, so every reconcile was skipped).
+    for _ in range(RECONCILE_LOCK_TRIES):
+        async with exclusive(ctx["redis"], "jira_sync") as acquired:
+            if acquired:
+                r = await sync.reconcile(ctx["db"].sessionmaker)
+                break
+        await asyncio.sleep(1)
+    else:
+        return {"skipped": "another sync run in progress"}
     if r.tasks or r.failures:
         log.info("jira_reconcile", projects=r.projects, tasks=r.tasks, failures=len(r.failures))
     return {"projects": r.projects, "tasks": r.tasks, "failures": r.failures[:20]}
@@ -290,13 +302,13 @@ class WorkerSettings:
     cron_jobs = [
         # Relay is idempotent and uses SKIP LOCKED; every second keeps SSE latency low.
         cron(relay_outbox_job, second=EVERY_SECOND, unique=True, run_at_startup=True),
-        cron(jira_push_job, second=set(range(0, 60, 5)), unique=True),
+        cron(jira_push_job, second=JIRA_PUSH_SECONDS, unique=True),
         cron(jira_webhooks_job, second=set(range(0, 60, 2)), unique=True),
         # Every minute: Jira Cloud cannot reach a local machine, so without a public webhook URL the
         # reconcile is how changes made in Jira arrive.
         cron(
             jira_reconcile_job,
-            second={30},
+            second={JIRA_RECONCILE_SECOND},
             unique=True,
             run_at_startup=True,
         ),

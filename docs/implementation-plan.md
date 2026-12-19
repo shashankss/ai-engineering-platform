@@ -71,7 +71,7 @@ _Status (2026-12-19): built on `phase-7/production`; restore drill and 3 concurr
 - **Exit:** restore drill passes, 3 concurrent projects complete, and the security checklist is signed off.
 
 ## Phase 8 — Jira Cloud replaces OpenProject
-_Status (2026-12-19): built on `phase-8/jira`; unit/migration tests pass and the stack runs it; the live Jira check waits for the owner's Jira site and token. See docs/progress.md._
+_Status (2026-12-19): built on `phase-8/jira`; **exit criterion met**: `jira_two_way.py` passed against the owner's Jira project `KAN`. See docs/progress.md._
 - `IssueTracker` port + `JiraClient` (REST v3, ADF, transitions, issue links, enhanced JQL search, retries).
 - `JiraSync`: one Jira project, a label per platform project, hierarchy mapped onto Epic / standard / Sub-task, duplicate-safe creates, transitions with fallbacks, reconcile every minute, optional signed webhooks.
 - Migration 0007 (columns, enum values), API/UI renamed (`jira` block, `/jira/sync`, `/webhooks/jira`, issue keys on the board), OpenProject container and scripts removed.

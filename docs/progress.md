@@ -457,24 +457,24 @@ Branch `phase-8/jira`. Owner decisions: Jira **Cloud**; **replace** OpenProject;
 ### Test results (office machine)
 | Check | Result |
 |---|---|
-| Backend `pytest tests/unit` | **222 passed**. New: `test_jira_client.py` (18, recorded-shape REST v3 responses), `test_jira_sync.py` (20, fake tracker that enforces Jira's hierarchy and transitions); webhook/API tests ported |
+| Backend `pytest tests/unit` | **224 passed** (incl. 2 reconcile-lock regression tests). New: `test_jira_client.py` (18, recorded-shape REST v3 responses), `test_jira_sync.py` (20, fake tracker that enforces Jira's hierarchy and transitions); webhook/API tests ported |
 | Migrations (SQLite up/down + models match) | pass |
 | PostgreSQL integration (`TEST_POSTGRES_URL`, throwaway postgres:16) | `test_postgres.py` 2 passed. `test_workflow_postgres.py` fails locally only because this Windows venv lacks libpq/psycopg-binary (environment, unchanged code path; runs in CI) |
 | ruff / ruff format / mypy | pass |
 | Frontend tsc / eslint / vitest | pass / pass / **22 passed** |
 | Compose config (dev and prod overlay, `.env.example`) | pass |
 | Live stack | backup taken first (`backups/20261219T031718Z`); migration 0006 → 0007 applied on PostgreSQL; api ready; worker runs `jira_*` jobs (idle while Jira is unconfigured); `/webhooks/jira` answers 503 without a secret; the old OpenProject container stopped (not removed; its volumes remain) |
-| Live Jira (`check.py`, `test_jira_live.py`, `jira_two_way.py`) | **not run: needs the owner's Jira site and API token** |
+| Live Jira: `check.py` | ✅ against `KAN` (team-managed Kanban; types Epic/Story/Task/Bug/Subtask; statuses To Do/In Progress/In Review/Done). `PROJ` was rejected: a Service Management project has no Epic type (check.py now fails on that) |
+| Live Jira: `test_jira_live.py` | ✅ 1 passed: Epic → Story → Subtask, edit, transitions, idempotent link with the **Blocks direction confirmed**, label search, marker lookup, cleanup. Priority stays Medium because Priority is not on KAN's screens (skipped by design) |
+| Live Jira: **`jira_two_way.py`** | ✅ **TWO-WAY SYNC OK**: 4 tasks pushed in 8 s as Epic > Story > Subtask (+ Task); dependency became "is blocked by"; platform status → Jira transition in 5 s; Jira edit (title + Done) → platform in 56 s; issue created in Jira imported under the epic in 59 s; 5 = 5, no duplicates |
+
+### Bugs found by the live Jira run (fixed, with tests)
+- **Reconcile never ran:** the push (every 5 s) and the reconcile (second 30) share the `jira_sync` lock and both fired at :30, so every reconcile was skipped. This was inherited from the OpenProject schedule, where webhooks hid it. Fix: reconcile at :32 and wait up to 20 s for the lock instead of skipping.
+- **Jira search lags creates** by a few seconds. The e2e script now waits for it. The sync already tolerates the lag (2-minute create grace, 2-minute reconcile overlap).
 
 ### Next
-1. Owner: create the Jira site/project and classic API token; put the 4 `JIRA_*` values in `.env` (decisions.md → Pending 6).
-2. Then run, in order:
-   - `deploy/jira/check.py .env`;
-   - `test_jira_live.py`, which also confirms the "Blocks" link direction against real Jira;
-   - restart api and worker;
-   - `deploy/e2e/jira_two_way.py .env`.
-
-   Record the results here.
+1. ~~Owner: Jira site and token~~ Done: `JIRA_PROJECT_KEY=KAN`; all live checks pass (above).
+2. Open the PR for `phase-8/jira`.
 3. Optional cleanup on this machine: `docker rm aiep-openproject-1` and `docker volume rm aiep_opdata aiep_oppgdata` (old OpenProject data).
 4. Production overlay: re-run `python deploy/secrets/init.py --from-env` to create `secrets/jira_api_token` (`secrets/openproject_api_key` is no longer used).
 
