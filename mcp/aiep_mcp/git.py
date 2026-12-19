@@ -220,6 +220,30 @@ class Git:
         await self.run("push", "--quiet", "origin", f"HEAD:refs/heads/{branch}", gitdir=gitdir, auth=True)
         return await self.head(gitdir)
 
+    async def ahead(self, gitdir: Path, base: str) -> int | None:
+        """Commits on HEAD that are not on the remote base branch; None when that cannot be told.
+
+        The base is fetched first: a workspace that continued a pushed task branch never fetched it, and the
+        base may have moved since (e.g. an earlier task was merged). Callers must treat None as "unknown",
+        never as 0."""
+        try:
+            fetched = await self.run(
+                "fetch",
+                "--quiet",
+                "--no-tags",
+                "origin",
+                f"+{base}:refs/remotes/origin/{base}",
+                gitdir=gitdir,
+                auth=True,
+                check=False,
+            )
+            if fetched.code != 0:
+                return None
+            r = await self.run("rev-list", "--count", f"origin/{base}..HEAD", gitdir=gitdir, check=False)
+            return int(r.out.strip()) if r.code == 0 else None
+        except (GitError, ValueError):  # a timeout or odd output: unknown, not "no commits"
+            return None
+
     async def changed_since(self, gitdir: Path, base: str) -> list[str]:
         r = await self.run("diff", "--name-only", f"origin/{base}...HEAD", gitdir=gitdir, check=False)
         return r.out.split()

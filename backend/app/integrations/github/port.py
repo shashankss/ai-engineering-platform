@@ -101,6 +101,10 @@ class SourceControl(Protocol):
         """What failed in CI for a commit: failed check runs, their output summaries and annotations."""
         ...
 
+    async def commits_ahead(self, full_name: str, base: str, head: str) -> int:
+        """How many commits branch `head` has that `base` does not (GitHub's compare `ahead_by`)."""
+        ...
+
     async def merge_pull(self, full_name: str, number: int, sha: str, title: str) -> str:
         """Squash-merge the PR if its head is still `sha`; returns the merge commit sha. Platform-only: agents
         have no merge tool, and the workflow merges only after a recorded human code-review approval."""

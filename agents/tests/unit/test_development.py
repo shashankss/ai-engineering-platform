@@ -268,6 +268,38 @@ async def test_pr_submit_commits_pushes_and_opens_the_pr() -> None:
     assert "passing in the sandbox" in body
     assert "Agents cannot merge" in body
     assert out.usage == []  # no LLM involved
+    assert pr.no_changes is False
+
+
+async def test_pr_submit_reports_no_changes_instead_of_an_empty_pr() -> None:
+    """An earlier task already did this work: the branch has no commits beyond main."""
+    tools = FakeTools()
+    tools.results[dev.TOOL_GIT_COMMIT] = ToolOutcome(
+        True, {"sha": "b" * 40, "files": [], "created": False, "ahead": 0}
+    )
+    inputs = dev.PrInput(task=task(), tools=access(), summary="Already implemented.", tests_passed=True)
+    out = await EngineeringAgent(ScriptedLLM([]), model=FREE, tools=connector(tools)).execute(
+        request(dev.SKILL_PR, inputs.model_dump(mode="json"))
+    )
+    pr = dev.PrOutput.model_validate(out.output)
+    assert (pr.no_changes, pr.number, pr.url, pr.files_changed) == (True, 0, "", [])
+    assert pr.branch == "ai/demo/t-1"
+    # pushed (so the platform can verify with GitHub), but no PR opened
+    assert [c[0] for c in tools.calls] == [dev.TOOL_GIT_COMMIT, dev.TOOL_PUSH]
+
+
+@pytest.mark.parametrize("ahead", [None, 2])
+async def test_pr_submit_opens_the_pr_when_ahead_is_unknown_or_positive(ahead: int | None) -> None:
+    tools = FakeTools()
+    tools.results[dev.TOOL_GIT_COMMIT] = ToolOutcome(
+        True, {"sha": "c" * 40, "files": [], "created": False, "ahead": ahead}
+    )
+    inputs = dev.PrInput(task=task(), tools=access(), summary="Retry.", tests_passed=True)
+    out = await EngineeringAgent(ScriptedLLM([]), model=FREE, tools=connector(tools)).execute(
+        request(dev.SKILL_PR, inputs.model_dump(mode="json"))
+    )
+    assert dev.PrOutput.model_validate(out.output).no_changes is False
+    assert tools.calls[-1][0] == dev.TOOL_OPEN_PR
 
 
 async def test_pr_submit_fails_clearly_when_a_tool_is_denied() -> None:

@@ -113,7 +113,10 @@ def build_server(service: ToolService, token_secret: str, admin_token: str) -> M
     async def git_diff(ctx: Context[Any, Any]) -> dict[str, Any]:
         return await run(ctx, dev.TOOL_GIT_DIFF, {})
 
-    @server.tool(name=dev.TOOL_GIT_COMMIT, description="Stage all changes and commit them.")
+    @server.tool(
+        name=dev.TOOL_GIT_COMMIT,
+        description="Stage all changes and commit them. `ahead`: commits beyond the base (null: unknown).",
+    )
     async def git_commit(message: str, ctx: Context[Any, Any]) -> dict[str, Any]:
         return await run(ctx, dev.TOOL_GIT_COMMIT, {"message": message})
 

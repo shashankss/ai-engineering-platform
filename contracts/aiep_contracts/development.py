@@ -100,3 +100,8 @@ class PrOutput(BaseModel):
     commit_sha: str
     files_changed: list[str] = Field(default_factory=list)
     created: bool = Field(description="False when the PR already existed (idempotent retry)")
+    no_changes: bool = Field(
+        default=False,
+        description="True when the branch has no commits beyond the base: the work was already on the base "
+        "branch (e.g. an earlier task did it). No PR is opened; number is 0 and url empty.",
+    )

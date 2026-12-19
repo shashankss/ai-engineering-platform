@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -191,6 +192,10 @@ class GitHubClient:
                     lines.append(f"  {where}: {a.get('annotation_level')}: {a.get('message')}")
         text = "\n".join(lines) or "CI failed (no details were reported by the checks)."
         return text[:limit]
+
+    async def commits_ahead(self, full_name: str, base: str, head: str) -> int:
+        r = await self._get(f"/repos/{full_name}/compare/{quote(base, safe='')}...{quote(head, safe='')}")
+        return int(r["ahead_by"])
 
     async def merge_pull(self, full_name: str, number: int, sha: str, title: str) -> str:
         r = await self._put(
