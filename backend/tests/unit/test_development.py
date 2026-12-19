@@ -251,6 +251,65 @@ async def test_failed_pr_step_halts_and_a_retry_resumes_it(dev: Dev) -> None:
     assert len(e.agents.calls(SKILL_TESTS)) == 1
 
 
+def _first_task_needs_no_change(dev: Dev, *, github_agrees: bool) -> None:
+    """pr.submit reports no_changes for the first task only (an earlier change already did its work)."""
+    from tests.fakes.agents import pr_output
+
+    opens_pr = dev.env.agents.handlers[SKILL_PR]
+
+    def pr(r: Any) -> dict[str, Any]:
+        if r.inputs["task"]["ref"] != "T-1.1.1":
+            return opens_pr(r)
+        out = pr_output(r).model_copy(
+            update={"number": 0, "url": "", "files_changed": [], "no_changes": True}
+        )
+        if github_agrees:  # the pushed branch is identical to main on GitHub
+            dev.github.ahead[out.branch] = 0
+        return out.model_dump(mode="json")
+
+    dev.env.agents.handlers[SKILL_PR] = pr
+
+
+async def test_a_task_with_nothing_to_change_is_done_without_a_pr(dev: Dev) -> None:
+    e = dev.env
+    _first_task_needs_no_change(dev, github_agrees=True)
+    pid = await e.create_project()
+    await e.dispatch()
+    first_branch = dev.workspaces.prepared[0][3]
+    async with e.db.sessionmaker() as s:
+        first = await s.scalar(select(Task).where(Task.title == "Task schema"))
+        second = await s.scalar(select(Task).where(Task.title == "Task API"))
+        assert first is not None
+        assert second is not None
+        assert first.status == TaskStatus.DONE  # done without a PR, CI or review
+        events = (
+            await s.scalars(select(AuditEvent).where(AuditEvent.event_type == "task.no_change_needed"))
+        ).all()
+        assert [ev.entity_id for ev in events] == [first.id]
+    # no PR for the first task; the run went straight on to the next task, which opened one
+    pr = await dev.pr(pid)
+    assert pr.task_id == second.id
+    assert [c.inputs["task"]["ref"] for c in e.agents.calls(SKILL_IMPLEMENT)] == ["T-1.1.1", "T-1.1.2"]
+    assert pr.head_branch != first_branch
+    assert dev.workspaces.destroyed[0] == dev.workspaces.prepared[0][0]  # its workspace was torn down
+    assert (await e.workflow(pid))["pending_interrupt"]["kind"] == "ci"
+
+
+async def test_a_false_no_change_claim_is_refused(dev: Dev) -> None:
+    e = dev.env
+    _first_task_needs_no_change(dev, github_agrees=False)  # GitHub shows a commit the agent did not report
+    pid = await e.create_project()
+    await e.dispatch()
+    wf = await e.workflow(pid)
+    assert wf["status"] == "failed"
+    assert "reported no changes, but" in wf["error"]
+    assert "1 commit(s) ahead of main" in wf["error"]
+    async with e.db.sessionmaker() as s:
+        first = await s.scalar(select(Task).where(Task.title == "Task schema"))
+        assert first is not None
+        assert first.status != TaskStatus.DONE
+
+
 async def test_workspace_trouble_is_retried_then_fails_clearly(dev: Dev) -> None:
     from app.integrations.tools.port import ToolsUnavailable
 

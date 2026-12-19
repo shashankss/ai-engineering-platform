@@ -331,6 +331,8 @@ async def save_pr(
     async with deps.sessionmaker() as s:
         linked = await s.get(GitHubRepository, uuid.UUID(str(state["repo_id"])))
     assert linked is not None
+    if claimed.no_changes:
+        return await _no_changes(deps, state, out, linked, claimed)
     pr = await deps.github.get_pull(linked.full_name, claimed.number)
     if pr.head_ref != claimed.branch:
         raise AppError(f"PR #{pr.number} is for branch {pr.head_ref}, not the task branch {claimed.branch}")
@@ -345,6 +347,44 @@ async def save_pr(
         "pr": claimed.model_dump(mode="json"),
         "pr_id": pr_id,
         "dev_prs": [*(state.get("dev_prs") or []), pr_id],
+    }
+
+
+async def _no_changes(
+    deps: WorkflowDeps, state: LifecycleState, out: SkillOutcome, linked: GitHubRepository, claimed: PrOutput
+) -> LifecycleState:
+    """The task needed no code: its branch has nothing beyond the base (e.g. an earlier task's merged PR
+    already did the work). Checked with GitHub, not taken from the agent; then the task is done without a
+    PR, CI or review, since there is no change to check."""
+    assert deps.github is not None
+    ahead = await deps.github.commits_ahead(linked.full_name, claimed.base_branch, claimed.branch)
+    if ahead != 0:
+        raise AppError(
+            f"the agent reported no changes, but {claimed.branch} is {ahead} commit(s) ahead of "
+            f"{claimed.base_branch} on GitHub"
+        )
+    project_id, _ = _ids(state)
+    async with deps.sessionmaker() as s, s.begin():
+        record_event(
+            s,
+            event_type="task.no_change_needed",
+            actor=Principal(ActorType.AGENT, out.agent_name),
+            entity_type="task",
+            entity_id=_task_id(state),
+            project_id=project_id,
+            data={
+                "branch": claimed.branch,
+                "base_branch": claimed.base_branch,
+                "head_sha": claimed.head_sha,
+                "reason": f"nothing beyond {claimed.base_branch}: the work is already there",
+            },
+        )
+    log.info("task_no_change_needed", project_id=str(project_id), task_id=str(_task_id(state)))
+    return {
+        "pr": claimed.model_dump(mode="json"),
+        "pr_id": None,
+        "task_outcome": "done",
+        "task_reason": "no_change_needed",
     }
 
 
@@ -444,6 +484,8 @@ def _route_wait(name: str) -> Callable[[LifecycleState], str]:
             return name
         if status == "failed":
             return "halt"
+        if name == "pr" and (state.get("pr") or {}).get("no_changes"):
+            return "task_result"  # nothing to check in CI or review: the task is already done
         return NEXT[name]
 
     return route
@@ -461,7 +503,8 @@ def add_development_stages(g: StateGraph[Any, Any, Any, Any]) -> list[str]:
         g.add_node(name, submit)
         g.add_node(f"{name}_wait", wait, retry_policy=TOOLS_RETRY)
         g.add_edge(name, f"{name}_wait")
-        g.add_conditional_edges(f"{name}_wait", _route_wait(name), [name, "halt", NEXT[name]])
+        targets = [name, "halt", NEXT[name], *(["task_result"] if name == "pr" else [])]
+        g.add_conditional_edges(f"{name}_wait", _route_wait(name), targets)
     g.add_node("ci_wait", ci_wait)
     g.add_node("task_result", task_result, retry_policy=TOOLS_RETRY)
     g.add_node("dev_done", dev_done)

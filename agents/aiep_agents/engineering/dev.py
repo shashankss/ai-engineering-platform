@@ -236,6 +236,21 @@ async def submit_pr(tools: ToolClient, i: PrInput) -> PrOutput:
     message = f"{title}\n\n{i.summary.strip()[:3000]}\n\nAIEP-Task: {t.task_id}".strip()
     commit = await must(dev.TOOL_GIT_COMMIT, {"message": message})
     pushed = await must(dev.TOOL_PUSH, {})
+    if commit.get("ahead") == 0:
+        # Nothing beyond the base branch (an earlier task already did this work): GitHub refuses a PR with no
+        # commits, so report it instead. The branch is still pushed, so the platform can check this with
+        # GitHub rather than take the agent's word for it. None (unknown) goes on to open the PR as before.
+        return PrOutput(
+            number=0,
+            url="",
+            head_sha=str(pushed["sha"]),
+            branch=i.tools.branch,
+            base_branch=i.tools.base_branch,
+            commit_sha=str(pushed["sha"]),
+            files_changed=[],
+            created=False,
+            no_changes=True,
+        )
     tests = {True: "passing in the sandbox", False: "FAILING in the sandbox", None: "not run"}[i.tests_passed]
     body = "\n".join(
         [

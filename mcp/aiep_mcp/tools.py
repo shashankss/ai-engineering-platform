@@ -335,10 +335,12 @@ class ToolService:
         message = str(a.get("message", "")).strip()
         if not message or len(message) > 5000:
             raise ToolFailure("a commit message (1-5000 characters) is required")
-        sha, files, created = await self.git.commit(
-            self.gitdir(c.workspace_id), self.worktree(c.workspace_id), message
-        )
-        return {"sha": sha, "files": files, "created": created}
+        gitdir = self.gitdir(c.workspace_id)
+        sha, files, created = await self.git.commit(gitdir, self.worktree(c.workspace_id), message)
+        # `ahead`: commits beyond the base branch (None = unknown). 0 means the task changed nothing that is
+        # not already on the base, so there is nothing to open a pull request for.
+        ahead = await self.git.ahead(gitdir, c.base_branch)
+        return {"sha": sha, "files": files, "created": created, "ahead": ahead}
 
     async def _t_push(self, c: ToolTokenClaims, a: dict[str, Any]) -> dict[str, Any]:
         sha = await self.git.push(self.gitdir(c.workspace_id), c.branch)

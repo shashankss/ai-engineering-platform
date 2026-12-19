@@ -52,6 +52,7 @@ EVENT_TYPES: frozenset[str] = frozenset(
         "task.status_changed",
         "task.assigned",
         "task.rework_created",
+        "task.no_change_needed",
         "workflow.started",
         "workflow.node_entered",
         "workflow.interrupted",

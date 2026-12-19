@@ -108,6 +108,7 @@ async def test_commit_push_and_pull_request(env: Env) -> None:
     commit = await env.service.call(c, "git_commit", {"message": "feat: add feature"})
     assert commit["created"] is True
     assert commit["files"] == ["feature.py"]
+    assert commit["ahead"] == 1  # one commit beyond main: there is something to open a PR for
     pushed = await env.service.call(c, "push", {})
     assert git("rev-parse", "refs/heads/ai/demo/t-1", cwd=env.remote) == pushed["sha"] == commit["sha"]
     assert git("rev-parse", "refs/heads/main", cwd=env.remote) != pushed["sha"]  # main untouched
@@ -124,6 +125,23 @@ async def test_nothing_to_commit(env: Env) -> None:
     out = await env.service.call(env.claims(), "git_commit", {"message": "noop"})
     assert out["created"] is False
     assert out["files"] == []
+    assert out["ahead"] == 0  # the branch is the base: no pull request is possible
+
+
+async def test_ahead_sees_a_base_that_moved_and_unknown_is_none(env: Env) -> None:
+    """The task's work landed on main through another change: the branch is behind, not ahead."""
+    wt = await prepared(env)
+    c = env.claims()
+    (wt / "a.py").write_text("A = 1\n")
+    first = await env.service.call(c, "git_commit", {"message": "a"})
+    assert first["ahead"] == 1
+    # the same commit reaches main (e.g. merged from another task's PR)
+    await env.service.call(c, "push", {})
+    git("update-ref", "refs/heads/main", first["sha"], cwd=env.remote)
+    again = await env.service.call(c, "git_commit", {"message": "nothing new"})
+    assert (again["created"], again["ahead"]) == (False, 0)
+    # a base that cannot be fetched is unknown, never "0 commits ahead"
+    assert await env.service.git.ahead(env.service.gitdir(c.workspace_id), "no-such-branch") is None
 
 
 async def test_push_to_protected_branch_is_refused(env: Env) -> None:

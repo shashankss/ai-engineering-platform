@@ -22,6 +22,7 @@ class FakeGitHub:
     merge_error: GitHubError | None = None
     failures: dict[str, str] = field(default_factory=dict)
     missing: list[str] = field(default_factory=list)
+    ahead: dict[str, int] = field(default_factory=dict)  # branch -> commits beyond the base (default 1)
 
     def open_pr(self, repo: str, branch: str, sha: str) -> PullInfo:
         """What the gateway's push + open_pull_request do on GitHub: a new commit moves the PR head."""
@@ -80,6 +81,9 @@ class FakeGitHub:
         return self.failures.get(
             sha, "Check 'test' failure: 1 failed\n  tests/test_models.py:3: failure: assert 1 == 2"
         )
+
+    async def commits_ahead(self, full_name: str, base: str, head: str) -> int:
+        return self.ahead.get(head, 1)
 
     async def merge_pull(self, full_name: str, number: int, sha: str, title: str) -> str:
         if self.merge_error is not None:
