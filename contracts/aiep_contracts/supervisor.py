@@ -116,7 +116,11 @@ class PlanStory(BaseModel):
     priority: Priority = "normal"
     depends_on: list[str] = Field(default_factory=list)
     acceptance_criteria: list[str] = Field(default_factory=list)
-    tasks: list[PlanTask] = Field(default_factory=list, max_length=15)
+    tasks: list[PlanTask] = Field(
+        default_factory=list,
+        max_length=15,
+        description="The concrete tasks that implement this story (the Engineering agent builds tasks)",
+    )
 
 
 class PlanEpic(BaseModel):
@@ -125,7 +129,9 @@ class PlanEpic(BaseModel):
     description: str = Field(default="", max_length=4000)
     priority: Priority = "normal"
     depends_on: list[str] = Field(default_factory=list)
-    stories: list[PlanStory] = Field(default_factory=list, max_length=12)
+    stories: list[PlanStory] = Field(
+        default_factory=list, max_length=12, description="The user stories of this epic, each with its tasks"
+    )
 
 
 class WorkPlan(BaseModel):
@@ -146,6 +152,12 @@ class WorkPlan(BaseModel):
     @model_validator(mode="after")
     def _consistent(self) -> WorkPlan:
         items = self.items()
+        if not any(kind == "task" for kind, _, _ in items):
+            # Development only builds tasks: an epics-only plan would finish without any code.
+            raise ValueError(
+                "the plan has no tasks: give each epic one or more stories, and each story the concrete "
+                "tasks that implement it (development builds only tasks)"
+            )
         if len(items) > MAX_PLAN_ITEMS:
             raise ValueError(f"plan has {len(items)} items; keep it to at most {MAX_PLAN_ITEMS}")
         refs = [i.ref for _, i, _ in items]
