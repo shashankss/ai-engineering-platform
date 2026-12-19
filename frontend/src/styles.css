@@ -59,11 +59,42 @@ a.badge { text-decoration: none; }
 @media (max-width: 760px) { .task-row { grid-template-columns: 1fr auto; } .add-task { grid-template-columns: 1fr; } }
 
 /* Phase 3: workflow, approvals, agents, SRS/plan */
-.stages { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 10px 0; counter-reset: stage; }
-.stages li { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); font-size: 13px; color: var(--muted); }
-.stages li.done { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
-.stages li.now { color: var(--accent); border-color: var(--accent); font-weight: 600; }
-.stages li.now.failed { color: var(--bad); border-color: var(--bad); }
+/* Lifecycle workflow: progress bar, "now" box, phase/step tree */
+.wf-progress { height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; margin: 8px 0 12px; }
+.wf-progress span { display: block; height: 100%; background: var(--ok); transition: width .4s ease; }
+.wf-now { border: 1px solid var(--accent); border-left-width: 4px; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent); display: grid; gap: 4px; }
+.wf-now p { margin: 4px 0 0; }
+.wf-now.waiting { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); }
+.wf-now.failed { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 6%, transparent); }
+.wf-now.done { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 6%, transparent); }
+.wf-now-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.wf-now-meta { font-size: 13px; }
+.wf-tree, .wf-steps { list-style: none; margin: 0; padding: 0; }
+.wf-phase { border-top: 1px solid var(--border); }
+.wf-phase-head { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 4px; }
+.wf-phase-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.wf-phase-name { font-weight: 600; }
+.wf-phase.todo .wf-phase-name { color: var(--muted); }
+.wf-caret { margin-left: auto; color: var(--muted); }
+.wf-steps { margin: 0 0 8px 11px; padding-left: 16px; border-left: 2px solid var(--border); }
+.wf-step { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; }
+.wf-step.todo .wf-step-name, .wf-step.passed .wf-step-name { color: var(--muted); }
+.wf-step.now .wf-step-name, .wf-step.waiting .wf-step-name, .wf-step.failed .wf-step-name { font-weight: 600; }
+.wf-step-name { margin-right: 6px; }
+.wf-what { font-size: 13px; color: var(--muted); }
+.wf-actor { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+.wf-actor.you { border-color: var(--warn); color: var(--warn); }
+.wf-actor.supervisor, .wf-actor.engineering { border-color: color-mix(in srgb, var(--accent) 50%, transparent); color: var(--accent); }
+.wf-icon { flex: none; width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 12px; line-height: 1;
+  border: 2px solid var(--border); color: var(--muted); box-sizing: border-box; }
+.wf-icon.done { background: var(--ok); border-color: var(--ok); color: #fff; }
+.wf-icon.passed { border-style: dashed; }
+.wf-icon.waiting { border-color: var(--warn); color: var(--warn); }
+.wf-icon.failed { background: var(--bad); border-color: var(--bad); color: #fff; }
+.wf-icon.now { border-color: color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); animation: wf-spin 1s linear infinite; }
+@keyframes wf-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .wf-icon.now { animation: none; border-color: var(--accent); } }
 .split { display: grid; grid-template-columns: minmax(240px, 1fr) 2.4fr; gap: 16px; align-items: start; }
 @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
 .approval-list { list-style: none; padding: 0; margin: 0; }
