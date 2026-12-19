@@ -68,8 +68,19 @@ flowchart LR
 
 ```mermaid
 classDiagram
-  class AgentCard { name; url; version; skills[]; capabilities{streaming,pushNotifications}; securitySchemes }
-  class BaseAgent { <<interface>> +card() AgentCard; +handle(task: A2ATask) AsyncIterator~TaskEvent~ }
+  class AgentCard {
+    +name
+    +url
+    +version
+    +skills[]
+    +capabilities (streaming, pushNotifications)
+    +securitySchemes
+  }
+  class BaseAgent {
+    <<interface>>
+    +card() AgentCard
+    +handle(task: A2ATask) AsyncIterator~TaskEvent~
+  }
   class SupervisorAgent
   class EngineeringAgent
   class QAAgent:::future
@@ -82,7 +93,7 @@ classDiagram
   BaseAgent <|-- SecurityAgent
   BaseAgent <|-- DevOpsAgent
   BaseAgent <|-- DocsAgent
-  classDef future stroke-dasharray: 5 5
+  classDef future stroke:#888,stroke-dasharray:5 5
 ```
 
 - **Skills** listed on each card (routing keys used by the orchestrator):
