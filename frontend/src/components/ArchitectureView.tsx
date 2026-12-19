@@ -125,13 +125,17 @@ export function ArchitectureBundle({ ids }: { ids: { architecture?: string | nul
   const schema = useArtifact<{ schema_design: SchemaDesign }>(ids.schema);
   const spec = useArtifact<{ api_design: ApiDesign }>(ids.api);
   const review = useArtifact<{ review: ArchitectureReview }>(ids.review);
+  // Show only documents with the expected content: a wrong or older-format document is skipped, never a crash.
+  const r = review.data?.review, a = arch.data?.arch, s = schema.data?.schema_design, p = spec.data?.api_design;
+  const loading = [review, arch, schema, spec].some((q) => q.isLoading);
   return (
     <>
-      {review.data && <ReviewDoc review={review.data.review} />}
-      {arch.data && <ArchitectureDoc arch={arch.data.arch} />}
-      {schema.data && <SchemaDoc schema={schema.data.schema_design} />}
-      {spec.data && <ApiDoc spec={spec.data.api_design} />}
-      {arch.isLoading && <p className="muted">Loading design…</p>}
+      {r && <ReviewDoc review={r} />}
+      {a && <ArchitectureDoc arch={a} />}
+      {s && <SchemaDoc schema={s} />}
+      {p && <ApiDoc spec={p} />}
+      {loading && <p className="muted">Loading design…</p>}
+      {!loading && !r && !a && !s && !p && <p className="muted">No design documents to show.</p>}
     </>
   );
 }
